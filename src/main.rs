@@ -2,8 +2,9 @@ use clap::Parser;
 use inotify::{Inotify, WatchMask};
 use std::{
     ffi::{OsStr, OsString},
-    path::Path,
-    process::Command,
+    io::Write,
+    os::unix::ffi::OsStrExt,
+    process::{Command, Stdio},
 };
 
 /// TODO
@@ -30,35 +31,45 @@ fn main() {
             WatchMask::MODIFY | WatchMask::CREATE | WatchMask::DELETE,
         )
         .expect("Failed to add inotify watch");
-    sync(&args.src, &args.dest);
+    sync(&args.src, &args.dest, None);
     let mut buffer = [0u8; 4096];
     loop {
         let events = inotify
             .read_events_blocking(&mut buffer)
             .expect("Failed to read inotify events");
+        let mut files = Vec::new();
         for event in events {
-            sync(
-                Path::new(&args.src).join(event.name.unwrap()),
-                Path::new(&args.dest).join(event.name.unwrap()),
-            );
+            files.extend_from_slice(event.name.unwrap().as_bytes());
+            files.push(0);
         }
+        sync(&args.src, &args.dest, Some(&files));
     }
 }
 
-fn sync(src: impl AsRef<OsStr>, dest: impl AsRef<OsStr>) {
-    let status = Command::new("rsync")
-        .args([
-            "--recursive",
-            "--links",
-            "--perms",
-            "--times",
-            "--delete",
-            "--",
-        ])
-        .arg(src)
-        .arg(dest)
-        .status()
-        .expect("failed to execute rsync");
+fn sync(src: &OsStr, dest: &OsStr, files: Option<&[u8]>) {
+    let mut cmd = Command::new("rsync");
+    if files.is_some() {
+        cmd.args(["--files-from=-", "--from0"]);
+        cmd.stdin(Stdio::piped());
+    }
+    cmd.args([
+        "--recursive",
+        "--links",
+        "--perms",
+        "--times",
+        "--delete",
+        "--verbose",
+        "--",
+    ])
+    .arg(src)
+    .arg(dest);
+    let mut child = cmd.spawn().expect("failed to execute rsync");
+    if let Some(files) = files
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        stdin.write_all(files).unwrap();
+    }
+    let status = child.wait().unwrap();
 
     if !status.success() {
         eprintln!("rsync failed with status: {}", status);
