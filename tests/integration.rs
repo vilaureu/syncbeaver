@@ -1,17 +1,27 @@
-use std::{fs, path::Path, process::{Child, Command}, thread::sleep, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    process::{Child, Command},
+    thread::sleep,
+    time::Duration,
+};
 
 use tempfile::tempdir;
 
 #[test]
 fn test() {
+    // Set CWD to avoid failures changing the user’s data.
+    let cwd = tempdir().unwrap();
     let src = tempdir().unwrap();
     let dest = tempdir().unwrap();
 
     create_file(src.path(), "initial_file");
+    fs::create_dir(src.path().join("initial_dir")).unwrap();
 
     let mut src_arg = src.path().as_os_str().to_os_string();
     src_arg.push("/");
     let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
+        .current_dir(&cwd)
         .arg(src_arg)
         .arg(dest.path())
         .spawn()
@@ -22,12 +32,20 @@ fn test() {
     assert_file(dest.path(), "initial_file");
 
     create_file(src.path(), "later_file");
+    create_file(src.path(), "initial_dir/nested_file");
+    fs::create_dir(src.path().join("later_dir")).unwrap();
     sleep(Duration::from_millis(200));
     assert_file(dest.path(), "later_file");
+    assert_file(dest.path(), "initial_dir/nested_file");
+
+    create_file(src.path(), "later_dir/other_file");
+    sleep(Duration::from_millis(200));
+    assert_file(dest.path(), "later_dir/other_file");
 
     drop(child);
-
-    // TODO: Do we need to ensure the killing of the child process?
+    drop(dest);
+    drop(src);
+    drop(cwd);
 }
 
 fn create_file(path: &Path, name: &str) {
