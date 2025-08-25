@@ -31,15 +31,25 @@ fn test() {
     sleep(Duration::from_millis(200));
     assert_file(dest.path(), "initial_file");
 
+    fs::write(&src.path().join("initial_file"), "modified").unwrap();
     create_file(src.path(), "later_file");
     create_file(src.path(), "initial_dir/nested_file");
     fs::create_dir(src.path().join("later_dir")).unwrap();
     sleep(Duration::from_millis(200));
+    assert_eq!(
+        &fs::read(&dest.path().join("initial_file")).unwrap(),
+        "modified".as_bytes()
+    );
     assert_file(dest.path(), "later_file");
     assert_file(dest.path(), "initial_dir/nested_file");
 
+    fs::remove_file(&src.path().join("initial_dir/nested_file")).unwrap();
     create_file(src.path(), "later_dir/other_file");
+    fs::rename(src.path().join("later_file"), src.path().join("moved")).unwrap();
     sleep(Duration::from_millis(200));
+    assert!(!dest.path().join("later_fiel").exists());
+    assert!(dest.path().join("moved").exists());
+    assert!(!dest.path().join("initial_dir/nested_file").exists());
     assert_file(dest.path(), "later_dir/other_file");
 
     drop(child);

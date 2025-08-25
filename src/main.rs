@@ -1,9 +1,10 @@
 use clap::Parser;
-use inotify::{Inotify, WatchMask};
+use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 use std::{
+    collections::HashMap,
     ffi::{OsStr, OsString},
     io::Write,
-    os::unix::ffi::OsStrExt,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -23,26 +24,75 @@ fn main() {
 
     assert_eq!(args.src.as_encoded_bytes().last(), Some(&b'/'));
 
-    let mut inotify = Inotify::init().expect("Failed to initialize inotify");
-    inotify
-        .watches()
-        .add(
-            &args.src,
-            WatchMask::MODIFY | WatchMask::CREATE | WatchMask::DELETE,
-        )
-        .expect("Failed to add inotify watch");
+    let mut watcher = Watcher::default();
+    watcher.add(Path::new(&args.src));
     sync(&args.src, &args.dest, None);
     let mut buffer = [0u8; 4096];
     loop {
-        let events = inotify
+        let events = watcher
+            .inotify
             .read_events_blocking(&mut buffer)
             .expect("Failed to read inotify events");
         let mut files = Vec::new();
         for event in events {
-            files.extend_from_slice(event.name.unwrap().as_bytes());
+            let Some(name) = event.name else {
+                continue;
+            };
+            dbg!(&event);
+
+            let parent = watcher.descriptors.get(&event.wd).unwrap();
+            let mut path = parent.join(name);
+            if path.is_dir()
+                && event
+                    .mask
+                    .intersects(EventMask::MOVED_TO | EventMask::CREATE)
+            {
+                watcher.add(&path);
+            }
+            if event.mask.intersects(EventMask::DELETE | EventMask::MOVED_FROM) {
+                path = path.parent().unwrap().to_path_buf();
+            }
+
+            let file = path.strip_prefix(&args.src).unwrap();
+            files.extend_from_slice(file.as_os_str().as_encoded_bytes());
             files.push(0);
         }
         sync(&args.src, &args.dest, Some(&files));
+    }
+}
+
+struct Watcher {
+    pub(crate) inotify: Inotify,
+    pub(crate) descriptors: HashMap<WatchDescriptor, Box<Path>>,
+}
+
+impl Default for Watcher {
+    fn default() -> Self {
+        Self {
+            inotify: Inotify::init().unwrap(),
+            descriptors: Default::default(),
+        }
+    }
+}
+
+impl Watcher {
+    fn add(&mut self, path: &Path) {
+        let descriptor = self
+            .inotify
+            .watches()
+            .add(
+                path,
+                WatchMask::MODIFY | WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVE,
+            )
+            .unwrap();
+        self.descriptors
+            .insert(descriptor, path.to_path_buf().into_boxed_path());
+        for child in path.read_dir().unwrap() {
+            let child = child.unwrap();
+            if child.file_type().unwrap().is_dir() {
+                self.add(&path.join(child.file_name()));
+            }
+        }
     }
 }
 
