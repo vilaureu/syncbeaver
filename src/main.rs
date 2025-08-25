@@ -40,7 +40,7 @@ fn main() {
             };
 
             let parent = watcher.descriptors.get(&event.wd).unwrap();
-            let mut path = parent.join(name);
+            let path = parent.join(name);
             if path.is_dir()
                 && event
                     .mask
