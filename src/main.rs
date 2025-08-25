@@ -38,7 +38,6 @@ fn main() {
             let Some(name) = event.name else {
                 continue;
             };
-            dbg!(&event);
 
             let parent = watcher.descriptors.get(&event.wd).unwrap();
             let mut path = parent.join(name);
@@ -48,9 +47,6 @@ fn main() {
                     .intersects(EventMask::MOVED_TO | EventMask::CREATE)
             {
                 watcher.add(&path);
-            }
-            if event.mask.intersects(EventMask::DELETE | EventMask::MOVED_FROM) {
-                path = path.parent().unwrap().to_path_buf();
             }
 
             let file = path.strip_prefix(&args.src).unwrap();
@@ -108,7 +104,7 @@ fn sync(src: &OsStr, dest: &OsStr, files: Option<&[u8]>) {
         "--perms",
         "--times",
         "--delete",
-        "--verbose",
+        "--delete-missing-args",
         "--",
     ])
     .arg(src)

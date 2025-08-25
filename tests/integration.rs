@@ -1,70 +1,168 @@
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command},
     thread::sleep,
     time::Duration,
 };
 
-use tempfile::tempdir;
+use tempfile::{TempDir, tempdir};
 
 #[test]
-fn test() {
-    // Set CWD to avoid failures changing the user’s data.
-    let cwd = tempdir().unwrap();
-    let src = tempdir().unwrap();
-    let dest = tempdir().unwrap();
-
-    create_file(src.path(), "initial_file");
-    fs::create_dir(src.path().join("initial_dir")).unwrap();
-
-    let mut src_arg = src.path().as_os_str().to_os_string();
-    src_arg.push("/");
-    let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
-        .current_dir(&cwd)
-        .arg(src_arg)
-        .arg(dest.path())
-        .spawn()
-        .unwrap();
-    let child = AutoKill(child);
-
-    sleep(Duration::from_millis(200));
-    assert_file(dest.path(), "initial_file");
-
-    fs::write(&src.path().join("initial_file"), "modified").unwrap();
-    create_file(src.path(), "later_file");
-    create_file(src.path(), "initial_dir/nested_file");
-    fs::create_dir(src.path().join("later_dir")).unwrap();
-    sleep(Duration::from_millis(200));
-    assert_eq!(
-        &fs::read(&dest.path().join("initial_file")).unwrap(),
-        "modified".as_bytes()
-    );
-    assert_file(dest.path(), "later_file");
-    assert_file(dest.path(), "initial_dir/nested_file");
-
-    fs::remove_file(&src.path().join("initial_dir/nested_file")).unwrap();
-    create_file(src.path(), "later_dir/other_file");
-    fs::rename(src.path().join("later_file"), src.path().join("moved")).unwrap();
-    sleep(Duration::from_millis(200));
-    assert!(!dest.path().join("later_fiel").exists());
-    assert!(dest.path().join("moved").exists());
-    assert!(!dest.path().join("initial_dir/nested_file").exists());
-    assert_file(dest.path(), "later_dir/other_file");
-
-    drop(child);
-    drop(dest);
-    drop(src);
-    drop(cwd);
+fn initial() {
+    let mut harness = Harness::prepare();
+    let name = "initial_file";
+    harness.create_file(name);
+    harness.spawn();
+    harness.assert_file(name);
 }
 
-fn create_file(path: &Path, name: &str) {
-    fs::write(path.join(name), format!(">>{name}<<")).unwrap();
+#[test]
+fn later() {
+    let mut harness = Harness::prepare();
+    harness.spawn();
+
+    let name = "later_file";
+    harness.create_file(name);
+    Harness::wait();
+    harness.assert_file(name);
 }
 
-fn assert_file(path: &Path, name: &str) {
-    let contents = String::from_utf8(fs::read(path.join(name)).unwrap()).unwrap();
-    assert_eq!(contents, format!(">>{name}<<"));
+#[test]
+fn initial_nested() {
+    let mut harness = Harness::prepare();
+    let dir = "initial_dir";
+    harness.create_dir(dir);
+    harness.spawn();
+
+    let file = format!("{dir}/nested_file");
+    harness.create_file(&file);
+    Harness::wait();
+    harness.assert_file(&file);
+}
+
+#[test]
+fn later_nested() {
+    let mut harness = Harness::prepare();
+    harness.spawn();
+
+    let dir = "later_dir";
+    harness.create_dir(dir);
+    Harness::wait();
+    let file = format!("{dir}/nested_file");
+    harness.create_file(&file);
+    Harness::wait();
+    harness.assert_file(&file);
+}
+
+#[test]
+fn moved() {
+    let mut harness = Harness::prepare();
+    let name = "initial_file";
+    harness.create_file(name);
+    harness.spawn();
+
+    let new_name = "moved_file";
+    fs::rename(harness.src_path(name), harness.src_path(new_name)).unwrap();
+    Harness::wait();
+    harness.not_exists(name);
+    assert_eq!(harness.read(new_name), Harness::contents(name));
+}
+
+#[test]
+fn modified() {
+    let mut harness = Harness::prepare();
+    let name = "initial_file";
+    harness.create_file(name);
+    harness.spawn();
+
+    let contents = "MODIFIED";
+    fs::write(harness.src_path(name), contents).unwrap();
+    Harness::wait();
+    assert_eq!(harness.read(name), contents);
+}
+
+#[test]
+fn removed() {
+    let mut harness = Harness::prepare();
+    let name = "initial_file";
+    harness.create_file(name);
+    harness.spawn();
+    harness.assert_file(name);
+
+    fs::remove_file(harness.src_path(name)).unwrap();
+    Harness::wait();
+    harness.not_exists(name);
+}
+
+struct Harness {
+    child: Option<AutoKill>,
+    cwd: TempDir,
+    src: TempDir,
+    dest: TempDir,
+}
+
+impl Harness {
+    fn prepare() -> Self {
+        Self {
+            child: None,
+            cwd: tempdir().unwrap(),
+            src: tempdir().unwrap(),
+            dest: tempdir().unwrap(),
+        }
+    }
+
+    fn spawn(&mut self) {
+        assert!(self.child.is_none());
+        let mut src_arg = self.src.path().as_os_str().to_os_string();
+        src_arg.push("/");
+        // Set CWD to avoid failures changing the user’s data.
+        let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
+            .current_dir(&self.cwd)
+            .arg(src_arg)
+            .arg(self.dest.path())
+            .spawn()
+            .unwrap();
+        self.child = Some(AutoKill(child));
+        Harness::wait();
+    }
+
+    fn create_file(&self, path: &str) {
+        fs::write(self.src_path(path), Self::contents(path)).unwrap();
+    }
+
+    fn create_dir(&self, path: &str) {
+        fs::create_dir(self.src_path(path)).unwrap();
+    }
+
+    fn assert_file(&self, path: &str) {
+        let contents = self.read(path);
+        assert_eq!(contents, Self::contents(path));
+    }
+
+    fn not_exists(&self, path: &str) {
+        assert!(!self.dest_path(path).exists());
+    }
+
+    fn read(&self, path: &str) -> String {
+        String::from_utf8(fs::read(self.dest_path(path)).unwrap()).unwrap()
+    }
+
+    fn src_path(&self, path: &str) -> PathBuf {
+        self.src.path().join(path)
+    }
+
+    fn dest_path(&self, path: &str) -> PathBuf {
+        self.dest.path().join(path)
+    }
+
+    fn contents(path: &str) -> String {
+        format!(">>{path}<<")
+    }
+
+    fn wait() {
+        sleep(Duration::from_millis(200));
+    }
 }
 
 struct AutoKill(Child);
