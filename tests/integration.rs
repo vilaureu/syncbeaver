@@ -95,6 +95,24 @@ fn removed() {
     harness.not_exists(name);
 }
 
+#[test]
+fn filter() {
+    let mut harness = Harness::prepare();
+    let ex = "ex";
+    harness.create_file(ex);
+    harness.create_dir("in");
+    let r#in = "in/in";
+    harness.create_file(r#in);
+    harness.create_dir("in/exx");
+    let exex = "in/exx/ex";
+    harness.create_file(exex);
+
+    harness.spawn_with(&["-f=+ /in", "-f=- exx/", "-f=- /*"]);
+    harness.assert_file(r#in);
+    harness.not_exists(ex);
+    harness.not_exists(exex);
+}
+
 struct Harness {
     child: Option<AutoKill>,
     cwd: TempDir,
@@ -112,19 +130,24 @@ impl Harness {
         }
     }
 
-    fn spawn(&mut self) {
+    fn spawn_with(&mut self, args: &[&str]) {
         assert!(self.child.is_none());
         let mut src_arg = self.src.path().as_os_str().to_os_string();
         src_arg.push("/");
         // Set CWD to avoid failures changing the user’s data.
         let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .current_dir(&self.cwd)
+            .args(args)
             .arg(src_arg)
             .arg(self.dest.path())
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));
         Harness::wait();
+    }
+
+    fn spawn(&mut self) {
+        self.spawn_with(&[]);
     }
 
     fn create_file(&self, path: &str) {

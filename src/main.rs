@@ -17,6 +17,10 @@ struct Args {
 
     /// Destination path
     dest: OsString,
+
+    /// Filter rules to pass to rsync
+    #[arg(long, short)]
+    filter: Vec<String>,
 }
 
 fn main() {
@@ -24,9 +28,15 @@ fn main() {
 
     assert_eq!(args.src.as_encoded_bytes().last(), Some(&b'/'));
 
+    let rsync_filters: Vec<_> = args
+        .filter
+        .iter()
+        .map(|f| format!("--filter={f}"))
+        .collect();
+
     let mut watcher = Watcher::default();
     watcher.add(Path::new(&args.src));
-    sync(&args.src, &args.dest, None);
+    sync(&args.src, &args.dest, None, &rsync_filters);
     let mut buffer = [0u8; 4096];
     loop {
         let events = watcher
@@ -49,11 +59,13 @@ fn main() {
                 watcher.add(&path);
             }
 
+            // TODO: Delete descriptors when deleted or moved (?).
+
             let file = path.strip_prefix(&args.src).unwrap();
             files.extend_from_slice(file.as_os_str().as_encoded_bytes());
             files.push(0);
         }
-        sync(&args.src, &args.dest, Some(&files));
+        sync(&args.src, &args.dest, Some(&files), &rsync_filters);
     }
 }
 
@@ -73,6 +85,7 @@ impl Default for Watcher {
 
 impl Watcher {
     fn add(&mut self, path: &Path) {
+        // TODO: Apply filters to watches too.
         let descriptor = self
             .inotify
             .watches()
@@ -92,23 +105,24 @@ impl Watcher {
     }
 }
 
-fn sync(src: &OsStr, dest: &OsStr, files: Option<&[u8]>) {
+fn sync(src: &OsStr, dest: &OsStr, files: Option<&[u8]>, args: &[String]) {
     let mut cmd = Command::new("rsync");
     if files.is_some() {
         cmd.args(["--files-from=-", "--from0"]);
         cmd.stdin(Stdio::piped());
     }
-    cmd.args([
-        "--recursive",
-        "--links",
-        "--perms",
-        "--times",
-        "--delete",
-        "--delete-missing-args",
-        "--",
-    ])
-    .arg(src)
-    .arg(dest);
+    cmd.args(args)
+        .args([
+            "--recursive",
+            "--links",
+            "--perms",
+            "--times",
+            "--delete",
+            "--delete-missing-args",
+            "--",
+        ])
+        .arg(src)
+        .arg(dest);
     let mut child = cmd.spawn().expect("failed to execute rsync");
     if let Some(files) = files
         && let Some(mut stdin) = child.stdin.take()
