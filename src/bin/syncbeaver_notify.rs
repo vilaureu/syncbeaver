@@ -1,7 +1,5 @@
 use std::{
-    ffi::OsString,
     io::{Write, stdout},
-    os::unix::ffi::OsStrExt,
     path::Path,
 };
 
@@ -14,7 +12,7 @@ use tokio_stream::StreamExt;
 #[command(version, about)]
 struct Args {
     /// Directory to watch
-    dir: OsString,
+    dir: String,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -27,7 +25,7 @@ async fn main() {
     let mut out = stdout();
     while let Some(path) = watcher.next().await {
         let path = path.strip_prefix(&args.dir).unwrap();
-        out.write_all(path.as_os_str().as_bytes()).unwrap();
+        out.write_all(path.to_str().unwrap().as_bytes()).unwrap();
         out.write_all(&[0]).unwrap();
         out.flush().unwrap();
     }

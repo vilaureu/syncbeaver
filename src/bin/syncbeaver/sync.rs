@@ -1,7 +1,5 @@
 use std::{
-    ffi::OsString,
     io::Write,
-    os::unix::ffi::OsStrExt,
     path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
@@ -11,13 +9,13 @@ use tokio::{pin, select, time::sleep};
 use tokio_stream::{Stream, StreamExt};
 
 pub(crate) struct Syncer {
-    src: OsString,
-    dest: OsString,
+    src: String,
+    dest: String,
     args: Vec<String>,
 }
 
 impl Syncer {
-    pub(crate) fn new(src: OsString, dest: OsString, filters: &[String]) -> Self {
+    pub(crate) fn new(src: String, dest: String, filters: &[String]) -> Self {
         let args: Vec<_> = filters.iter().map(|f| format!("--filter={f}")).collect();
 
         Self { src, dest, args }
@@ -72,7 +70,7 @@ impl Syncer {
                     timer.set(sleep(Duration::from_millis(10)));
                 }
                 let path = path.strip_prefix(&self.src).unwrap();
-                paths.extend_from_slice(path.as_os_str().as_bytes());
+                paths.extend_from_slice(path.to_str().unwrap().as_bytes());
                 paths.push(0);
             }
             self.sync(Some(&paths));

@@ -1,7 +1,7 @@
 mod sync;
 
 use clap::Parser;
-use std::{ffi::OsString, path::Path};
+use std::path::Path;
 use syncbeaver::watcher::Watcher;
 
 use crate::sync::Syncer;
@@ -11,10 +11,10 @@ use crate::sync::Syncer;
 #[command(version, about)]
 struct Args {
     /// Source path
-    src: OsString,
+    src: String,
 
     /// Destination path
-    dest: OsString,
+    dest: String,
 
     /// Filter rules to pass to rsync
     #[arg(long, short)]
@@ -25,7 +25,7 @@ struct Args {
 async fn main() {
     let args = Args::parse();
 
-    assert_eq!(args.src.as_encoded_bytes().last(), Some(&b'/'));
+    assert_eq!(args.src.chars().last(), Some('/'));
 
     let mut watcher = Watcher::default();
     watcher.add(Path::new(&args.src));
