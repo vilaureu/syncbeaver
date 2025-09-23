@@ -1,15 +1,14 @@
 use std::{
     collections::HashMap,
-    future::Pending,
     path::{Path, PathBuf},
     pin::Pin,
     task::{Context, Poll},
 };
 
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
-use tokio_stream::{Stream, StreamExt};
+use tokio_stream::Stream;
 
-pub(crate) struct Watcher {
+pub struct Watcher {
     stream: EventStream<Box<[u8]>>,
     descriptors: HashMap<WatchDescriptor, Box<Path>>,
 }
@@ -27,7 +26,7 @@ impl Default for Watcher {
 }
 
 impl Watcher {
-    pub(crate) fn add(&mut self, path: &Path) {
+    pub fn add(&mut self, path: &Path) {
         // TODO: Apply filters to watches too.
         let descriptor = self
             .stream

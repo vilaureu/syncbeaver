@@ -7,10 +7,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::{
-    pin, select,
-    time::{Timeout, sleep},
-};
+use tokio::{pin, select, time::sleep};
 use tokio_stream::{Stream, StreamExt};
 
 pub(crate) struct Syncer {

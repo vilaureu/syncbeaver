@@ -1,12 +1,14 @@
+mod common;
+
 use std::{
     fs,
     path::PathBuf,
     process::{Child, Command},
-    thread::sleep,
-    time::Duration,
 };
 
 use tempfile::{TempDir, tempdir};
+
+use crate::common::wait;
 
 #[test]
 fn initial() {
@@ -24,7 +26,7 @@ fn later() {
 
     let name = "later_file";
     harness.create_file(name);
-    Harness::wait();
+    wait();
     harness.assert_file(name);
 }
 
@@ -37,7 +39,7 @@ fn initial_nested() {
 
     let file = format!("{dir}/nested_file");
     harness.create_file(&file);
-    Harness::wait();
+    wait();
     harness.assert_file(&file);
 }
 
@@ -48,10 +50,10 @@ fn later_nested() {
 
     let dir = "later_dir";
     harness.create_dir(dir);
-    Harness::wait();
+    wait();
     let file = format!("{dir}/nested_file");
     harness.create_file(&file);
-    Harness::wait();
+    wait();
     harness.assert_file(&file);
 }
 
@@ -64,7 +66,7 @@ fn moved() {
 
     let new_name = "moved_file";
     fs::rename(harness.src_path(name), harness.src_path(new_name)).unwrap();
-    Harness::wait();
+    wait();
     harness.not_exists(name);
     assert_eq!(harness.read(new_name), Harness::contents(name));
 }
@@ -78,7 +80,7 @@ fn modified() {
 
     let contents = "MODIFIED";
     fs::write(harness.src_path(name), contents).unwrap();
-    Harness::wait();
+    wait();
     assert_eq!(harness.read(name), contents);
 }
 
@@ -91,7 +93,7 @@ fn removed() {
     harness.assert_file(name);
 
     fs::remove_file(harness.src_path(name)).unwrap();
-    Harness::wait();
+    wait();
     harness.not_exists(name);
 }
 
@@ -143,7 +145,7 @@ impl Harness {
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));
-        Harness::wait();
+        wait();
     }
 
     fn spawn(&mut self) {
@@ -182,13 +184,9 @@ impl Harness {
     fn contents(path: &str) -> String {
         format!(">>{path}<<")
     }
-
-    fn wait() {
-        sleep(Duration::from_millis(200));
-    }
 }
 
-struct AutoKill(Child);
+pub struct AutoKill(pub Child);
 
 impl Drop for AutoKill {
     fn drop(&mut self) {

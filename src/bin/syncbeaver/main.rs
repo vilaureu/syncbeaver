@@ -1,10 +1,10 @@
 mod sync;
-mod watcher;
 
 use clap::Parser;
 use std::{ffi::OsString, path::Path};
+use syncbeaver::watcher::Watcher;
 
-use crate::{sync::Syncer, watcher::Watcher};
+use crate::sync::Syncer;
 
 /// TODO
 #[derive(Parser, Debug)]
