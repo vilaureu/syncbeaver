@@ -109,7 +109,7 @@ fn filter() {
     let exex = "in/exx/ex";
     harness.create_file(exex);
 
-    harness.spawn_with(&["-f=+ /in", "-f=- exx/", "-f=- /*"]);
+    harness.spawn_with(&["-t=+ /in", "-t=- exx/", "-t=- /*"]);
     harness.assert_file(r#in);
     harness.not_exists(ex);
     harness.not_exists(exex);
@@ -140,6 +140,7 @@ impl Harness {
         let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .current_dir(&self.cwd)
             .args(args)
+            .arg("to")
             .arg(src_arg)
             .arg(self.dest.path())
             .spawn()
