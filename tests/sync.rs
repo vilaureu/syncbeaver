@@ -2,7 +2,7 @@ mod common;
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command},
 };
 
@@ -14,9 +14,9 @@ use crate::common::wait;
 fn initial() {
     let mut harness = Harness::prepare();
     let name = "initial_file";
-    harness.create_file(name);
+    harness.local().create_file(name);
     harness.spawn();
-    harness.assert_file(name);
+    harness.remote().assert_file(name);
 }
 
 #[test]
@@ -25,22 +25,22 @@ fn later() {
     harness.spawn();
 
     let name = "later_file";
-    harness.create_file(name);
+    harness.local().create_file(name);
     wait();
-    harness.assert_file(name);
+    harness.remote().assert_file(name);
 }
 
 #[test]
 fn initial_nested() {
     let mut harness = Harness::prepare();
     let dir = "initial_dir";
-    harness.create_dir(dir);
+    harness.local().create_dir(dir);
     harness.spawn();
 
     let file = format!("{dir}/nested_file");
-    harness.create_file(&file);
+    harness.local().create_file(&file);
     wait();
-    harness.assert_file(&file);
+    harness.remote().assert_file(&file);
 }
 
 #[test]
@@ -49,77 +49,77 @@ fn later_nested() {
     harness.spawn();
 
     let dir = "later_dir";
-    harness.create_dir(dir);
+    harness.local().create_dir(dir);
     wait();
     let file = format!("{dir}/nested_file");
-    harness.create_file(&file);
+    harness.local().create_file(&file);
     wait();
-    harness.assert_file(&file);
+    harness.remote().assert_file(&file);
 }
 
 #[test]
 fn moved() {
     let mut harness = Harness::prepare();
     let name = "initial_file";
-    harness.create_file(name);
+    harness.local().create_file(name);
     harness.spawn();
 
     let new_name = "moved_file";
-    fs::rename(harness.src_path(name), harness.src_path(new_name)).unwrap();
+    fs::rename(harness.local_path(name), harness.local_path(new_name)).unwrap();
     wait();
-    harness.not_exists(name);
-    assert_eq!(harness.read(new_name), Harness::contents(name));
+    harness.remote().not_exists(name);
+    assert_eq!(harness.remote().read(new_name), Manipulator::contents(name));
 }
 
 #[test]
 fn modified() {
     let mut harness = Harness::prepare();
     let name = "initial_file";
-    harness.create_file(name);
+    harness.local().create_file(name);
     harness.spawn();
 
     let contents = "MODIFIED";
-    fs::write(harness.src_path(name), contents).unwrap();
+    fs::write(harness.local_path(name), contents).unwrap();
     wait();
-    assert_eq!(harness.read(name), contents);
+    assert_eq!(harness.remote().read(name), contents);
 }
 
 #[test]
 fn removed() {
     let mut harness = Harness::prepare();
     let name = "initial_file";
-    harness.create_file(name);
+    harness.local().create_file(name);
     harness.spawn();
-    harness.assert_file(name);
+    harness.remote().assert_file(name);
 
-    fs::remove_file(harness.src_path(name)).unwrap();
+    fs::remove_file(harness.local_path(name)).unwrap();
     wait();
-    harness.not_exists(name);
+    harness.remote().not_exists(name);
 }
 
 #[test]
 fn filter() {
     let mut harness = Harness::prepare();
     let ex = "ex";
-    harness.create_file(ex);
-    harness.create_dir("in");
+    harness.local().create_file(ex);
+    harness.local().create_dir("in");
     let r#in = "in/in";
-    harness.create_file(r#in);
-    harness.create_dir("in/exx");
+    harness.local().create_file(r#in);
+    harness.local().create_dir("in/exx");
     let exex = "in/exx/ex";
-    harness.create_file(exex);
+    harness.local().create_file(exex);
 
-    harness.spawn_with(&["-t=+ /in", "-t=- exx/", "-t=- /*"]);
-    harness.assert_file(r#in);
-    harness.not_exists(ex);
-    harness.not_exists(exex);
+    harness.spawn_with(&["-t=+ /in", "-t=- exx/", "-t=- /*", "to"]);
+    harness.remote().assert_file(r#in);
+    harness.remote().not_exists(ex);
+    harness.remote().not_exists(exex);
 }
 
 struct Harness {
     child: Option<AutoKill>,
     cwd: TempDir,
-    src: TempDir,
-    dest: TempDir,
+    local: TempDir,
+    remote: TempDir,
 }
 
 impl Harness {
@@ -127,22 +127,21 @@ impl Harness {
         Self {
             child: None,
             cwd: tempdir().unwrap(),
-            src: tempdir().unwrap(),
-            dest: tempdir().unwrap(),
+            local: tempdir().unwrap(),
+            remote: tempdir().unwrap(),
         }
     }
 
     fn spawn_with(&mut self, args: &[&str]) {
         assert!(self.child.is_none());
-        let mut src_arg = self.src.path().as_os_str().to_os_string();
+        let mut src_arg = self.local.path().as_os_str().to_os_string();
         src_arg.push("/");
         // Set CWD to avoid failures changing the user’s data.
         let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .current_dir(&self.cwd)
             .args(args)
-            .arg("to")
             .arg(src_arg)
-            .arg(self.dest.path())
+            .arg(self.remote.path())
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));
@@ -150,15 +149,46 @@ impl Harness {
     }
 
     fn spawn(&mut self) {
-        self.spawn_with(&[]);
+        self.spawn_with(&["to"]);
+    }
+
+    fn local(&self) -> Manipulator<'_> {
+        Manipulator::new(self.local.path())
+    }
+
+    fn remote(&self) -> Manipulator<'_> {
+        Manipulator::new(self.remote.path())
+    }
+
+    fn local_path(&self, path: &str) -> PathBuf {
+        self.local.path().join(path)
+    }
+
+    #[allow(unused)]
+    fn remote_path(&self, path: &str) -> PathBuf {
+        self.remote.path().join(path)
+    }
+}
+
+struct Manipulator<'p> {
+    root: &'p Path,
+}
+
+impl<'p> Manipulator<'p> {
+    fn new(root: &'p Path) -> Self {
+        Manipulator { root }
     }
 
     fn create_file(&self, path: &str) {
-        fs::write(self.src_path(path), Self::contents(path)).unwrap();
+        fs::write(self.path(path), Self::contents(path)).unwrap();
     }
 
     fn create_dir(&self, path: &str) {
-        fs::create_dir(self.src_path(path)).unwrap();
+        fs::create_dir(self.path(path)).unwrap();
+    }
+
+    fn read(&self, path: &str) -> String {
+        String::from_utf8(fs::read(self.path(path)).unwrap()).unwrap()
     }
 
     fn assert_file(&self, path: &str) {
@@ -167,23 +197,15 @@ impl Harness {
     }
 
     fn not_exists(&self, path: &str) {
-        assert!(!self.dest_path(path).exists());
-    }
-
-    fn read(&self, path: &str) -> String {
-        String::from_utf8(fs::read(self.dest_path(path)).unwrap()).unwrap()
-    }
-
-    fn src_path(&self, path: &str) -> PathBuf {
-        self.src.path().join(path)
-    }
-
-    fn dest_path(&self, path: &str) -> PathBuf {
-        self.dest.path().join(path)
+        assert!(!self.path(path).exists());
     }
 
     fn contents(path: &str) -> String {
         format!(">>{path}<<")
+    }
+
+    fn path(&self, path: &str) -> PathBuf {
+        self.root.join(path)
     }
 }
 
