@@ -1,10 +1,11 @@
+mod spy;
 mod sync;
 
 use clap::{Parser, ValueEnum};
-use std::path::Path;
+use std::{path::Path, pin::pin};
 use syncbeaver::watcher::Watcher;
 
-use crate::sync::Syncer;
+use crate::{spy::create_spy, sync::Syncer};
 
 /// Keep two directories continuously in sync
 ///
@@ -32,7 +33,7 @@ struct Args {
     filter_to: Vec<String>,
 
     /// Filter rules (remote -> local) to pass to rsync
-    #[arg(long, short = 'r')]
+    #[arg(long, short = 'f')]
     filter_from: Vec<String>,
 }
 
@@ -51,10 +52,19 @@ async fn main() {
     let args = Args::parse();
 
     assert_eq!(args.local.chars().last(), Some('/'));
+    assert_eq!(args.remote.chars().last(), Some('/'));
 
-    let mut watcher = Watcher::default();
-    watcher.add(Path::new(&args.local));
+    // TODO: Run both direction concurrent.
+    if matches!(args.dir, Direction::To | Direction::Both) {
+        let watcher = Watcher::new(Path::new(&args.local));
 
-    let mut syncer = Syncer::new(args.local.clone(), args.remote.clone(), &args.filter_to);
-    syncer.sync_loop(watcher).await;
+        let mut syncer = Syncer::new(args.local.clone(), args.remote.clone(), &args.filter_to);
+        syncer.sync_loop(watcher).await;
+    }
+    if matches!(args.dir, Direction::From | Direction::Both) {
+        let spy = create_spy(Path::new(&args.remote));
+
+        let mut syncer = Syncer::new(args.remote.clone(), args.local.clone(), &args.filter_from);
+        syncer.sync_loop(pin!(spy)).await;
+    }
 }

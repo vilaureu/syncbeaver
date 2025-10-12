@@ -19,12 +19,10 @@ struct Args {
 async fn main() {
     let args = Args::parse();
 
-    let mut watcher = Watcher::default();
-    watcher.add(Path::new(&args.dir));
+    let mut watcher = Watcher::new(Path::new(&args.dir));
 
     let mut out = stdout();
     while let Some(path) = watcher.next().await {
-        let path = path.strip_prefix(&args.dir).unwrap();
         out.write_all(path.to_str().unwrap().as_bytes()).unwrap();
         out.write_all(&[0]).unwrap();
         out.flush().unwrap();

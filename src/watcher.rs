@@ -9,24 +9,26 @@ use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
 use tokio_stream::Stream;
 
 pub struct Watcher {
+    root: PathBuf,
     stream: EventStream<Box<[u8]>>,
     descriptors: HashMap<WatchDescriptor, Box<Path>>,
 }
 
-impl Default for Watcher {
-    fn default() -> Self {
-        Self {
+impl Watcher {
+    pub fn new(root: &Path) -> Self {
+        let mut this = Self {
+            root: root.to_owned(),
             stream: Inotify::init()
                 .unwrap()
                 .into_event_stream(vec![0; 4096].into_boxed_slice())
                 .unwrap(),
             descriptors: Default::default(),
-        }
+        };
+        this.add(root);
+        this
     }
-}
 
-impl Watcher {
-    pub fn add(&mut self, path: &Path) {
+    fn add(&mut self, path: &Path) {
         // TODO: Apply filters to watches too.
         let descriptor = self
             .stream
@@ -75,8 +77,8 @@ impl Stream for Watcher {
 
             // TODO: Delete descriptors when deleted or moved (?).
 
-            // let file = path.strip_prefix(&args.src).unwrap();
-            break Poll::Ready(Some(path));
+            let file = path.strip_prefix(&self.root).unwrap();
+            break Poll::Ready(Some(file.to_owned()));
         }
     }
 }

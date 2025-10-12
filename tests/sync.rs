@@ -158,14 +158,27 @@ impl Harness {
 
     fn spawn_with(&mut self, args: &[&str]) {
         assert!(self.child.is_none());
-        let mut src_arg = self.local.path().as_os_str().to_os_string();
-        src_arg.push("/");
+
+        let mut local_arg = self.local.path().as_os_str().to_os_string();
+        local_arg.push("/");
+        let mut remote_arg = self.remote.path().as_os_str().to_os_string();
+        remote_arg.push("/");
+
+        let path = Path::new(env!("CARGO_BIN_EXE_syncbeaver_notify"))
+            .parent()
+            .unwrap();
+        let mut path = path.as_os_str().to_os_string();
+        path.push(":");
+        let suffix = std::env::var_os("PATH").unwrap_or_default();
+        path.push(suffix);
+
         // Set CWD to avoid failures changing the user’s data.
         let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .current_dir(&self.cwd)
             .args(args)
-            .arg(src_arg)
-            .arg(self.remote.path())
+            .arg(local_arg)
+            .arg(remote_arg)
+            .env("PATH", path)
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));

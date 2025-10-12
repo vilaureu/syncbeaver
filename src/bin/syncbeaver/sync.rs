@@ -69,7 +69,6 @@ impl Syncer {
                 if paths.is_empty() {
                     timer.set(sleep(Duration::from_millis(10)));
                 }
-                let path = path.strip_prefix(&self.src).unwrap();
                 paths.extend_from_slice(path.to_str().unwrap().as_bytes());
                 paths.push(0);
             }
