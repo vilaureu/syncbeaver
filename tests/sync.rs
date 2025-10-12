@@ -115,6 +115,30 @@ fn filter() {
     harness.remote().not_exists(exex);
 }
 
+#[test]
+fn from() {
+    let mut harness = Harness::prepare();
+    let ex = "ex";
+    harness.remote().create_file(ex);
+    harness.remote().create_dir("in");
+    let r#in = "in/in";
+    harness.remote().create_file(r#in);
+    harness.remote().create_dir("in/exx");
+    let exex = "in/exx/ex";
+    harness.remote().create_file(exex);
+
+    harness.spawn_with(&["-f=+ /in", "-f=- exx/", "-f=- /*", "from"]);
+    harness.local().assert_file(r#in);
+    harness.local().not_exists(ex);
+    harness.local().not_exists(exex);
+
+    let new_name = "in/moved_file";
+    fs::rename(harness.remote_path(exex), harness.remote_path(new_name)).unwrap();
+    wait();
+    harness.local().not_exists(exex);
+    assert_eq!(harness.local().read(new_name), Manipulator::contents(exex));
+}
+
 struct Harness {
     child: Option<AutoKill>,
     cwd: TempDir,
