@@ -139,6 +139,18 @@ fn from() {
     assert_eq!(harness.local().read(new_name), Manipulator::contents(exex));
 }
 
+#[test]
+fn both() {
+    let mut harness = Harness::prepare();
+    let name_to = "to";
+    let name_from = "from";
+    harness.local().create_file(name_to);
+    harness.remote().create_file(name_from);
+    harness.spawn_with(&["-t=- /from", "-f=- /to", "both"]);
+    harness.remote().assert_file(name_to);
+    harness.local().assert_file(name_from);
+}
+
 struct Harness {
     child: Option<AutoKill>,
     cwd: TempDir,

@@ -7,16 +7,17 @@ use async_stream::stream;
 use tokio::{io::AsyncReadExt, process::Command};
 use tokio_stream::Stream;
 
-pub(crate) fn create_spy(path: &Path) -> impl Stream<Item = PathBuf> {
-    stream! {
-        let mut child = Command::new("syncbeaver_notify")
-            .arg("--")
-            .arg(path)
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
+pub(crate) fn create_spy(path: &Path) -> impl Stream<Item = PathBuf> + use<> {
+    let child = Command::new("syncbeaver_notify")
+        .arg("--")
+        .arg(path)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
 
+    stream! {
+        let mut child = child;
         let mut output = Vec::new();
         loop {
             let read = child

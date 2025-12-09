@@ -4,6 +4,7 @@ mod sync;
 use clap::{Parser, ValueEnum};
 use std::{path::Path, pin::pin};
 use syncbeaver::watcher::Watcher;
+use tokio::spawn;
 
 use crate::{spy::create_spy, sync::Syncer};
 
@@ -54,17 +55,23 @@ async fn main() {
     assert_eq!(args.local.chars().last(), Some('/'));
     assert_eq!(args.remote.chars().last(), Some('/'));
 
-    // TODO: Run both direction concurrent.
+    let mut handles = Vec::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
         let watcher = Watcher::new(Path::new(&args.local));
 
         let mut syncer = Syncer::new(args.local.clone(), args.remote.clone(), &args.filter_to);
-        syncer.sync_loop(watcher).await;
+        handles.push(spawn(async move {
+            syncer.sync_loop(watcher).await;
+        }));
     }
     if matches!(args.dir, Direction::From | Direction::Both) {
         let spy = create_spy(Path::new(&args.remote));
 
         let mut syncer = Syncer::new(args.remote.clone(), args.local.clone(), &args.filter_from);
-        syncer.sync_loop(pin!(spy)).await;
+        handles.push(spawn(async move { syncer.sync_loop(pin!(spy)).await }));
+    }
+
+    for handle in handles {
+        handle.await.unwrap();
     }
 }
