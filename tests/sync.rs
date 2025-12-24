@@ -1,9 +1,13 @@
 mod common;
 
 use std::{
-    fs,
+    ffi::OsString,
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command},
+    process::{Child, Command, Stdio},
+    thread::sleep,
+    time::Duration,
 };
 
 use tempfile::{TempDir, tempdir};
@@ -151,21 +155,59 @@ fn both() {
     harness.local().assert_file(name_from);
 }
 
+#[test]
+fn ssh() {
+    let sshd = Sshd::spawn();
+    let mut harness = Harness::prepare();
+    harness.set_remote(sshd.dir().as_os_str().to_os_string());
+
+    let name_to = "to";
+    let name_from = "from";
+    harness.local().create_file(name_to);
+    harness.remote().create_file(name_from);
+    harness.spawn_with(&["-t=- /from", "-f=- /to", "both"]);
+    sleep(Duration::from_millis(1000));
+    harness.remote().assert_file(name_to);
+    harness.local().assert_file(name_from);
+
+    let contents = "MODIFIED";
+    fs::write(harness.remote_path(name_from), contents).unwrap();
+    sleep(Duration::from_millis(1000));
+    assert_eq!(harness.local().read(name_from), contents);
+}
+
 struct Harness {
     child: Option<AutoKill>,
     cwd: TempDir,
     local: TempDir,
     remote: TempDir,
+    remote_arg: OsString,
+    path_env: OsString,
 }
 
 impl Harness {
     fn prepare() -> Self {
+        let remote = tempdir().unwrap();
+        let mut remote_arg = remote.path().as_os_str().to_os_string();
+        remote_arg.push("/");
         Self {
             child: None,
             cwd: tempdir().unwrap(),
             local: tempdir().unwrap(),
-            remote: tempdir().unwrap(),
+            remote,
+            remote_arg,
+            path_env: extended_path(),
         }
+    }
+
+    fn set_remote(&mut self, mut path: OsString) {
+        let mut remote_arg = OsString::from("syncbeavertestremote:");
+        remote_arg.push(&self.remote_arg);
+        self.remote_arg = remote_arg;
+
+        path.push(":");
+        path.push(&self.path_env);
+        self.path_env = path;
     }
 
     fn spawn_with(&mut self, args: &[&str]) {
@@ -173,24 +215,14 @@ impl Harness {
 
         let mut local_arg = self.local.path().as_os_str().to_os_string();
         local_arg.push("/");
-        let mut remote_arg = self.remote.path().as_os_str().to_os_string();
-        remote_arg.push("/");
-
-        let path = Path::new(env!("CARGO_BIN_EXE_syncbeaver_notify"))
-            .parent()
-            .unwrap();
-        let mut path = path.as_os_str().to_os_string();
-        path.push(":");
-        let suffix = std::env::var_os("PATH").unwrap_or_default();
-        path.push(suffix);
 
         // Set CWD to avoid failures changing the user’s data.
         let child = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .current_dir(&self.cwd)
             .args(args)
             .arg(local_arg)
-            .arg(remote_arg)
-            .env("PATH", path)
+            .arg(&self.remote_arg)
+            .env("PATH", &self.path_env)
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));
@@ -258,11 +290,129 @@ impl<'p> Manipulator<'p> {
     }
 }
 
-pub struct AutoKill(pub Child);
+struct AutoKill(Child);
 
 impl Drop for AutoKill {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+struct Sshd {
+    dir: TempDir,
+}
+
+impl Sshd {
+    fn spawn() -> Self {
+        let dir = tempdir().unwrap();
+
+        let contents = format!(
+            "
+                Host syncbeavertestremote
+                HostName 127.0.0.115
+                Port 2222
+                IdentityFile {}/key
+            ",
+            dir.path().to_str().unwrap()
+        );
+        let ssh_config_path = dir.path().join("ssh_config");
+        fs::write(&ssh_config_path, contents).unwrap();
+
+        let known_hosts_path = dir.path().join("known_hosts");
+        let ssh_path = dir.path().join("ssh");
+        fs::write(
+            &ssh_path,
+            format!(
+                "#!/bin/sh\nexec /usr/bin/ssh -F '{}' -o UserKnownHostsFile={} \"$@\"\n",
+                ssh_config_path.to_str().unwrap(),
+                known_hosts_path.to_str().unwrap()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(ssh_path, Permissions::from_mode(0o700)).unwrap();
+
+        let success = Command::new("ssh-keygen")
+            .args(["-f", "key", "-t", "ed25519", "-N", ""])
+            .current_dir(&dir)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(success);
+
+        let contents = format!(
+            "
+                Port 2222
+                ListenAddress 127.0.0.115
+                HostKey key
+                AuthorizedKeysFile {}/key.pub
+                PasswordAuthentication no
+                StrictModes no
+                SetEnv PATH={}
+                PidFile sshd.pid
+            ",
+            dir.path().to_str().unwrap(),
+            extended_path().to_str().unwrap()
+        );
+        fs::write(dir.path().join("sshd_config"), contents).unwrap();
+
+        let key_pub = fs::read(dir.path().join("key.pub")).unwrap();
+        let known_hosts = format!("[127.0.0.115]:2222 {}", str::from_utf8(&key_pub).unwrap());
+        fs::write(known_hosts_path, known_hosts).unwrap();
+
+        let command_output = Command::new("sh")
+            .args(["-c", "command -v sshd"])
+            .output()
+            .unwrap();
+        assert!(command_output.status.success());
+        let sshd_path = str::from_utf8(&command_output.stdout).unwrap().trim_end();
+
+        let success = Command::new(sshd_path)
+            .current_dir(&dir)
+            .args(["-f", "sshd_config"])
+            .status()
+            .unwrap()
+            .success();
+        assert!(success);
+
+        // Wait for the SSH demon to spawn and create its PID file.
+        let mut tries = 0;
+        while !fs::exists(dir.path().join("sshd.pid")).unwrap() {
+            assert!(tries < 10);
+            wait();
+            tries += 1;
+        }
+
+        Self { dir }
+    }
+
+    fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+}
+
+impl Drop for Sshd {
+    fn drop(&mut self) {
+        let pid = fs::read(self.dir.path().join("sshd.pid")).unwrap();
+        let pid = str::from_utf8(&pid).unwrap().trim_end();
+        // Because synbeaver does not gracefully terminate child processes yet, we need to kill the
+        // open sshd-sessions manually.
+        Command::new("pkill")
+            .args(["--parent", pid])
+            .status()
+            .unwrap();
+        Command::new("kill").arg(pid).status().unwrap();
+    }
+}
+
+fn extended_path() -> OsString {
+    let path = Path::new(env!("CARGO_BIN_EXE_syncbeaver_notify"))
+        .parent()
+        .unwrap();
+    let mut path = path.as_os_str().to_os_string();
+    path.push(":");
+    let suffix = std::env::var_os("PATH").unwrap_or_default();
+    path.push(suffix);
+    path
 }
