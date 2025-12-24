@@ -8,7 +8,16 @@ use tokio::{io::AsyncReadExt, process::Command};
 use tokio_stream::Stream;
 
 pub(crate) fn create_spy(path: &Path) -> impl Stream<Item = PathBuf> + use<> {
-    let child = Command::new("syncbeaver_notify")
+    let path = path.as_os_str().to_str().unwrap();
+    let (mut cmd, path) = match path.split_once(':') {
+        Some((host, path)) => {
+            let mut cmd = Command::new("ssh");
+            cmd.args([host, "--", "syncbeaver_notify"]);
+            (cmd, path)
+        }
+        None => (Command::new("syncbeaver_notify"), path),
+    };
+    let child = cmd
         .arg("--")
         .arg(path)
         .stdout(Stdio::piped())
