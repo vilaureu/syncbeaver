@@ -4,7 +4,7 @@ mod sync;
 use clap::{Parser, ValueEnum};
 use std::{path::Path, pin::pin};
 use syncbeaver::watcher::Watcher;
-use tokio::spawn;
+use tokio::task::JoinSet;
 
 use crate::{spy::create_spy, sync::Syncer};
 
@@ -55,23 +55,21 @@ async fn main() {
     assert_eq!(args.local.chars().last(), Some('/'));
     assert_eq!(args.remote.chars().last(), Some('/'));
 
-    let mut handles = Vec::new();
+    let mut join_set = JoinSet::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
         let watcher = Watcher::new(Path::new(&args.local));
 
         let mut syncer = Syncer::new(args.local.clone(), args.remote.clone(), &args.filter_to);
-        handles.push(spawn(async move {
+        join_set.spawn(async move {
             syncer.sync_loop(watcher).await;
-        }));
+        });
     }
     if matches!(args.dir, Direction::From | Direction::Both) {
         let spy = create_spy(Path::new(&args.remote));
 
         let mut syncer = Syncer::new(args.remote.clone(), args.local.clone(), &args.filter_from);
-        handles.push(spawn(async move { syncer.sync_loop(pin!(spy)).await }));
+        join_set.spawn(async move { syncer.sync_loop(pin!(spy)).await });
     }
 
-    for handle in handles {
-        handle.await.unwrap();
-    }
+    join_set.join_next().await.unwrap().unwrap();
 }
