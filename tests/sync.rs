@@ -19,6 +19,7 @@ fn args() {
     let arguments = [
         &["to", "/nonexistent", "/nonexistent/"],
         &["to", "/nonexistent/", "/nonexistent"],
+        &["to", "nonexistent:/nonexistent/", "/nonexistent/"],
     ];
 
     for args in arguments {
