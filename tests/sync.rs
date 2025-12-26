@@ -15,6 +15,27 @@ use tempfile::{TempDir, tempdir};
 use crate::common::wait;
 
 #[test]
+fn args() {
+    let arguments = [
+        &["to", "/nonexistent", "/nonexistent/"],
+        &["to", "/nonexistent/", "/nonexistent"],
+    ];
+
+    for args in arguments {
+        let output = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            str::from_utf8(&output.stderr)
+                .unwrap()
+                .contains("error: invalid value")
+        );
+    }
+}
+
+#[test]
 fn initial() {
     let mut harness = Harness::prepare();
     let name = "initial_file";
