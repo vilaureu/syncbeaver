@@ -5,7 +5,7 @@ use std::{
 
 use clap::Parser;
 use syncbeaver::watcher::Watcher;
-use tokio_stream::StreamExt;
+use tokio::spawn;
 
 /// TODO
 #[derive(Parser, Debug)]
@@ -18,11 +18,13 @@ struct Args {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = Args::parse();
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
     let mut watcher = Watcher::new(Path::new(&args.dir));
+    spawn(async move { watcher.do_watching(sender).await });
 
     let mut out = stdout();
-    while let Some(path) = watcher.next().await {
+    while let Some(path) = receiver.recv().await {
         out.write_all(path.to_str().unwrap().as_bytes()).unwrap();
         out.write_all(&[0]).unwrap();
         out.flush().unwrap();

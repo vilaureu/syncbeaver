@@ -3,13 +3,13 @@ mod spy;
 mod sync;
 
 use clap::Parser;
-use std::{path::Path, pin::pin};
+use std::path::Path;
 use syncbeaver::watcher::Watcher;
 use tokio::task::JoinSet;
 
 use crate::{
     args::{Args, Direction},
-    spy::create_spy,
+    spy::do_spy,
     sync::Syncer,
 };
 
@@ -19,18 +19,41 @@ async fn main() {
 
     let mut join_set = JoinSet::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
-        let watcher = Watcher::new(Path::new(&args.local));
+        let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
-        let mut syncer = Syncer::new(args.local.clone(), args.remote.clone(), &args.filter_to);
+        let cloned_args = args.clone();
         join_set.spawn(async move {
-            syncer.sync_loop(watcher).await;
+            let mut watcher = Watcher::new(Path::new(&cloned_args.local));
+            watcher.do_watching(sender).await;
+        });
+
+        let cloned_args = args.clone();
+        join_set.spawn(async move {
+            let mut syncer = Syncer::new(
+                cloned_args.local.clone(),
+                cloned_args.remote.clone(),
+                &cloned_args.filter_to,
+            );
+            syncer.sync_loop(receiver).await;
         });
     }
     if matches!(args.dir, Direction::From | Direction::Both) {
-        let spy = create_spy(Path::new(&args.remote));
+        let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
-        let mut syncer = Syncer::new(args.remote.clone(), args.local.clone(), &args.filter_from);
-        join_set.spawn(async move { syncer.sync_loop(pin!(spy)).await });
+        let cloned_args = args.clone();
+        join_set.spawn(async move {
+            do_spy(Path::new(&cloned_args.remote), sender).await;
+        });
+
+        let cloned_args = args.clone();
+        join_set.spawn(async move {
+            let mut syncer = Syncer::new(
+                cloned_args.remote.clone(),
+                cloned_args.local.clone(),
+                &cloned_args.filter_from,
+            );
+            syncer.sync_loop(receiver).await
+        });
     }
 
     join_set.join_next().await.unwrap().unwrap();

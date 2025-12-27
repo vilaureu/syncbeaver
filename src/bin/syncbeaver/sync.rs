@@ -5,8 +5,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::{pin, select, time::sleep};
-use tokio_stream::{Stream, StreamExt};
+use tokio::{pin, select, sync::mpsc::Receiver, time::sleep};
 
 pub(crate) struct Syncer {
     src: String,
@@ -53,7 +52,7 @@ impl Syncer {
         }
     }
 
-    pub(crate) async fn sync_loop(&mut self, mut stream: impl Stream<Item = PathBuf> + Unpin) -> ! {
+    pub(crate) async fn sync_loop(&mut self, mut receiver: Receiver<PathBuf>) -> ! {
         self.sync(None);
 
         loop {
@@ -62,7 +61,7 @@ impl Syncer {
             pin!(timer);
             loop {
                 let path = select! {
-                    p = stream.next() => p,
+                    p = receiver.recv() => p,
                     _ = &mut timer => break,
                 }
                 .unwrap();

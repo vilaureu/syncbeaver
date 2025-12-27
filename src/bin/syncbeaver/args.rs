@@ -12,7 +12,7 @@ use clap::{
 /// to the local directory.
 /// This requires the filter rules for both directions to specify non-overlapping sets of files;
 /// else, files might get synced to and from endlessly.
-#[derive(Parser, Debug)]
+#[derive(Parser, Debug, Clone)]
 #[command(version, about)]
 pub(crate) struct Args {
     /// Synchronization direction

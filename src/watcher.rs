@@ -1,12 +1,11 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    pin::Pin,
-    task::{Context, Poll},
 };
 
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
-use tokio_stream::Stream;
+use tokio::sync::mpsc::Sender;
+use tokio_stream::StreamExt;
 
 pub struct Watcher {
     root: PathBuf,
@@ -47,19 +46,10 @@ impl Watcher {
             }
         }
     }
-}
 
-impl Stream for Watcher {
-    type Item = PathBuf;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+    pub async fn do_watching(&mut self, sender: Sender<PathBuf>) -> ! {
         loop {
-            let event = match Pin::new(&mut self.stream).poll_next(cx) {
-                Poll::Ready(e) => e,
-                Poll::Pending => break Poll::Pending,
-            }
-            .unwrap()
-            .unwrap();
+            let event = self.stream.next().await.unwrap().unwrap();
 
             let Some(name) = event.name else {
                 continue;
@@ -78,7 +68,7 @@ impl Stream for Watcher {
             // TODO: Delete descriptors when deleted or moved (?).
 
             let file = path.strip_prefix(&self.root).unwrap();
-            break Poll::Ready(Some(file.to_owned()));
+            sender.send(file.to_owned()).await.unwrap();
         }
     }
 }
