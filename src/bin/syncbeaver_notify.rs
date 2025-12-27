@@ -21,7 +21,10 @@ async fn main() {
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
     spawn(async move {
-        do_watching(Path::new(&args.dir), &sender).await;
+        let error = do_watching(Path::new(&args.dir), &sender).await;
+        eprintln!("inotify watching failed: {}", error);
+        // Dropping the sender will close the channel and thus terminate the receiver loop and the
+        // whole process.
     });
 
     let mut out = stdout();

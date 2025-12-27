@@ -3,9 +3,12 @@ mod spy;
 mod sync;
 
 use clap::Parser;
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 use syncbeaver::watcher::do_watching;
-use tokio::task::JoinSet;
+use tokio::{task::JoinSet, time::sleep};
 
 use crate::{
     args::{Args, Direction},
@@ -23,7 +26,12 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            do_watching(Path::new(&cloned_args.local), &sender).await;
+            let mut backoff = Backoff::new();
+            loop {
+                let error = do_watching(Path::new(&cloned_args.local), &sender).await;
+                eprintln!("local inotify watching failed: {}", error);
+                backoff.wait().await;
+            }
         });
 
         let cloned_args = args.clone();
@@ -56,4 +64,40 @@ async fn main() {
     }
 
     join_set.join_next().await.unwrap().unwrap();
+}
+
+struct Backoff {
+    current: Duration,
+    last: Option<Instant>,
+}
+
+impl Backoff {
+    const INITIAL_DELAY: Duration = Duration::from_millis(200);
+    const PRINT_DELAY: Duration = Duration::from_secs(5);
+    const MAXIMUM_DELAY: Duration = Duration::from_mins(1);
+
+    fn new() -> Self {
+        Self {
+            current: Self::INITIAL_DELAY,
+            last: None,
+        }
+    }
+
+    async fn wait(&mut self) {
+        let now = Instant::now();
+        if let Some(last) = self.last
+            && now.duration_since(last) > Self::MAXIMUM_DELAY
+        {
+            self.current = Self::INITIAL_DELAY;
+        }
+        if self.current >= Self::PRINT_DELAY {
+            eprintln!("retrying in {} seconds…", self.current.as_secs());
+        }
+        sleep(self.current).await;
+        if self.current >= Self::PRINT_DELAY {
+            eprintln!("retrying now");
+        }
+        self.current = (2 * self.current).min(Self::MAXIMUM_DELAY);
+        self.last = Some(now);
+    }
 }
