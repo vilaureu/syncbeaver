@@ -20,8 +20,8 @@ async fn main() {
     let args = Args::parse();
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
-    let mut watcher = Watcher::new(Path::new(&args.dir));
-    spawn(async move { watcher.do_watching(sender).await });
+    let mut watcher = Watcher::new(Path::new(&args.dir)).unwrap();
+    spawn(async move { watcher.do_watching(&sender).await.unwrap() });
 
     let mut out = stdout();
     while let Some(path) = receiver.recv().await {

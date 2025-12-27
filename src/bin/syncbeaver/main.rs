@@ -23,8 +23,8 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            let mut watcher = Watcher::new(Path::new(&cloned_args.local));
-            watcher.do_watching(sender).await;
+            let mut watcher = Watcher::new(Path::new(&cloned_args.local)).unwrap();
+            watcher.do_watching(&sender).await.unwrap();
         });
 
         let cloned_args = args.clone();

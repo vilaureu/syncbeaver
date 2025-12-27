@@ -1,8 +1,10 @@
 use std::{
     collections::HashMap,
+    convert::Infallible,
     path::{Path, PathBuf},
 };
 
+use anyhow::{Context, Result, anyhow};
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
 use tokio::sync::mpsc::Sender;
 use tokio_stream::StreamExt;
@@ -14,20 +16,19 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn new(root: &Path) -> Self {
+    pub fn new(root: &Path) -> Result<Self> {
         let mut this = Self {
             root: root.to_owned(),
             stream: Inotify::init()
-                .unwrap()
-                .into_event_stream(vec![0; 4096].into_boxed_slice())
-                .unwrap(),
+                .and_then(|inotify| inotify.into_event_stream(vec![0; 8192].into_boxed_slice()))
+                .context("failed to initialize inotify")?,
             descriptors: Default::default(),
         };
-        this.add(root);
-        this
+        this.add(root)?;
+        Ok(this)
     }
 
-    fn add(&mut self, path: &Path) {
+    fn add(&mut self, path: &Path) -> Result<()> {
         // TODO: Apply filters to watches too.
         let descriptor = self
             .stream
@@ -36,39 +37,73 @@ impl Watcher {
                 path,
                 WatchMask::MODIFY | WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVE,
             )
-            .unwrap();
+            .with_context(|| {
+                format!(
+                    "failed to add inotify watch for '{}'",
+                    path.to_string_lossy()
+                )
+            })?;
         self.descriptors
             .insert(descriptor, path.to_path_buf().into_boxed_path());
-        for child in path.read_dir().unwrap() {
-            let child = child.unwrap();
-            if child.file_type().unwrap().is_dir() {
-                self.add(&path.join(child.file_name()));
+        let read_err = || format!("failed to read directory '{}'", path.to_string_lossy());
+        for child in path.read_dir().with_context(read_err)? {
+            let child = child.with_context(read_err)?;
+            if child
+                .file_type()
+                .with_context(|| {
+                    format!(
+                        "failed to get file type of '{}'",
+                        child.path().to_string_lossy()
+                    )
+                })?
+                .is_dir()
+            {
+                self.add(&path.join(child.file_name()))?;
             }
         }
+        Ok(())
     }
 
-    pub async fn do_watching(&mut self, sender: Sender<PathBuf>) -> ! {
+    pub async fn do_watching(&mut self, sender: &Sender<PathBuf>) -> Result<Infallible> {
         loop {
-            let event = self.stream.next().await.unwrap().unwrap();
+            let event = self
+                .stream
+                .next()
+                .await
+                .context("no more inotify events")?
+                .context("failed to read inotify events")?;
 
             let Some(name) = event.name else {
                 continue;
             };
 
-            let parent = self.descriptors.get(&event.wd).unwrap();
+            let parent = self
+                .descriptors
+                .get(&event.wd)
+                .context("inotify event with unknown descriptor")?;
             let path = parent.join(name);
             if path.is_dir()
                 && event
                     .mask
                     .intersects(EventMask::MOVED_TO | EventMask::CREATE)
             {
-                self.add(&path);
+                self.add(&path)?;
             }
 
             // TODO: Delete descriptors when deleted or moved (?).
 
-            let file = path.strip_prefix(&self.root).unwrap();
-            sender.send(file.to_owned()).await.unwrap();
+            let Ok(file) = path.strip_prefix(&self.root) else {
+                eprintln!(
+                    "warning: inotify event path '{}' is not under root '{}'",
+                    path.to_string_lossy(),
+                    self.root.to_string_lossy()
+                );
+                continue;
+            };
+            // Receiver shut down for good; so we should exit too.
+            if sender.send(file.to_owned()).await.is_err() {
+                return Err(anyhow!("receiver has been closed"));
+            }
         }
     }
 }
