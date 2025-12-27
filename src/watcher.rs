@@ -4,19 +4,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Error, Result, anyhow};
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
 use tokio::sync::mpsc::Sender;
 use tokio_stream::StreamExt;
 
-pub struct Watcher {
+struct Watcher {
     root: PathBuf,
     stream: EventStream<Box<[u8]>>,
     descriptors: HashMap<WatchDescriptor, Box<Path>>,
 }
 
 impl Watcher {
-    pub fn new(root: &Path) -> Result<Self> {
+    fn new(root: &Path) -> Result<Self> {
         let mut this = Self {
             root: root.to_owned(),
             stream: Inotify::init()
@@ -64,7 +64,7 @@ impl Watcher {
         Ok(())
     }
 
-    pub async fn do_watching(&mut self, sender: &Sender<PathBuf>) -> Result<Infallible> {
+    async fn do_watching(&mut self, sender: &Sender<PathBuf>) -> Result<Infallible> {
         loop {
             let event = self
                 .stream
@@ -106,4 +106,13 @@ impl Watcher {
             }
         }
     }
+}
+
+#[must_use]
+pub async fn do_watching(root: &Path, sender: &Sender<PathBuf>) -> Error {
+    let mut watcher = match Watcher::new(root) {
+        Ok(watcher) => watcher,
+        Err(e) => return e,
+    };
+    watcher.do_watching(sender).await.unwrap_err()
 }

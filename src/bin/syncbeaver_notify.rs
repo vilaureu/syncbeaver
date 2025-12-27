@@ -4,7 +4,7 @@ use std::{
 };
 
 use clap::Parser;
-use syncbeaver::watcher::Watcher;
+use syncbeaver::watcher::do_watching;
 use tokio::spawn;
 
 /// TODO
@@ -20,8 +20,9 @@ async fn main() {
     let args = Args::parse();
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
-    let mut watcher = Watcher::new(Path::new(&args.dir)).unwrap();
-    spawn(async move { watcher.do_watching(&sender).await.unwrap() });
+    spawn(async move {
+        do_watching(Path::new(&args.dir), &sender).await;
+    });
 
     let mut out = stdout();
     while let Some(path) = receiver.recv().await {

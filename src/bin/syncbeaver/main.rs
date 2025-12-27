@@ -4,7 +4,7 @@ mod sync;
 
 use clap::Parser;
 use std::path::Path;
-use syncbeaver::watcher::Watcher;
+use syncbeaver::watcher::do_watching;
 use tokio::task::JoinSet;
 
 use crate::{
@@ -23,8 +23,7 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            let mut watcher = Watcher::new(Path::new(&cloned_args.local)).unwrap();
-            watcher.do_watching(&sender).await.unwrap();
+            do_watching(Path::new(&cloned_args.local), &sender).await;
         });
 
         let cloned_args = args.clone();
