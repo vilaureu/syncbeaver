@@ -14,13 +14,13 @@ pub(crate) struct Syncer {
 }
 
 impl Syncer {
-    pub(crate) fn new(src: String, dest: String, filters: &[String]) -> Self {
+    fn new(src: String, dest: String, filters: &[String]) -> Self {
         let args: Vec<_> = filters.iter().map(|f| format!("--filter={f}")).collect();
 
         Self { src, dest, args }
     }
 
-    pub(crate) fn sync(&self, files: Option<&[u8]>) {
+    fn sync(&self, files: Option<&[u8]>) {
         let mut cmd = Command::new("rsync");
         if files.is_some() {
             cmd.args(["--files-from=-", "--from0"]);
@@ -52,7 +52,7 @@ impl Syncer {
         }
     }
 
-    pub(crate) async fn sync_loop(&mut self, mut receiver: Receiver<PathBuf>) -> ! {
+    async fn sync_loop(&mut self, mut receiver: Receiver<PathBuf>) -> ! {
         self.sync(None);
 
         loop {
@@ -74,4 +74,14 @@ impl Syncer {
             self.sync(Some(&paths));
         }
     }
+}
+
+pub(crate) async fn do_syncing(
+    src: String,
+    dest: String,
+    filters: &[String],
+    receiver: Receiver<PathBuf>,
+) -> ! {
+    let mut syncer = Syncer::new(src, dest, filters);
+    syncer.sync_loop(receiver).await;
 }

@@ -13,7 +13,7 @@ use tokio::{task::JoinSet, time::sleep};
 use crate::{
     args::{Args, Direction},
     spy::do_spy,
-    sync::Syncer,
+    sync::do_syncing,
 };
 
 #[tokio::main(flavor = "current_thread")]
@@ -36,12 +36,13 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            let mut syncer = Syncer::new(
+            do_syncing(
                 cloned_args.local.clone(),
                 cloned_args.remote.clone(),
                 &cloned_args.filter_to,
-            );
-            syncer.sync_loop(receiver).await;
+                receiver,
+            )
+            .await;
         });
     }
     if matches!(args.dir, Direction::From | Direction::Both) {
@@ -54,12 +55,13 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            let mut syncer = Syncer::new(
+            do_syncing(
                 cloned_args.remote.clone(),
                 cloned_args.local.clone(),
                 &cloned_args.filter_from,
-            );
-            syncer.sync_loop(receiver).await
+                receiver,
+            )
+            .await;
         });
     }
 
