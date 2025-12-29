@@ -1,11 +1,6 @@
-use std::{
-    io::Write,
-    path::PathBuf,
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{path::PathBuf, process::Stdio, time::Duration};
 
-use tokio::{pin, select, sync::mpsc::Receiver, time::sleep};
+use tokio::{io::AsyncWriteExt, pin, process::Command, select, sync::mpsc::Receiver, time::sleep};
 
 pub(crate) struct Syncer {
     src: String,
@@ -20,8 +15,9 @@ impl Syncer {
         Self { src, dest, args }
     }
 
-    fn sync(&self, files: Option<&[u8]>) {
+    async fn sync(&self, files: Option<&[u8]>) {
         let mut cmd = Command::new("rsync");
+        cmd.kill_on_drop(true);
         if files.is_some() {
             cmd.args(["--files-from=-", "--from0"]);
             cmd.stdin(Stdio::piped());
@@ -42,9 +38,9 @@ impl Syncer {
         if let Some(files) = files
             && let Some(mut stdin) = child.stdin.take()
         {
-            stdin.write_all(files).unwrap();
+            stdin.write_all(files).await.unwrap();
         }
-        let status = child.wait().unwrap();
+        let status = child.wait().await.unwrap();
 
         if !status.success() {
             eprintln!("rsync failed with status: {}", status);
@@ -53,7 +49,7 @@ impl Syncer {
     }
 
     async fn sync_loop(&mut self, mut receiver: Receiver<PathBuf>) -> ! {
-        self.sync(None);
+        self.sync(None).await;
 
         loop {
             let mut paths = Vec::new();
@@ -71,7 +67,7 @@ impl Syncer {
                 paths.extend_from_slice(path.to_str().unwrap().as_bytes());
                 paths.push(0);
             }
-            self.sync(Some(&paths));
+            self.sync(Some(&paths)).await;
         }
     }
 }
