@@ -1,5 +1,6 @@
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{convert::Infallible, path::PathBuf, process::Stdio, time::Duration};
 
+use anyhow::{Context, Error, Result, anyhow};
 use tokio::{io::AsyncWriteExt, pin, process::Command, select, sync::mpsc::Receiver, time::sleep};
 
 pub(crate) struct Syncer {
@@ -15,7 +16,7 @@ impl Syncer {
         Self { src, dest, args }
     }
 
-    async fn sync(&self, files: Option<&[u8]>) {
+    async fn sync(&self, files: Option<&[u8]>) -> Result<()> {
         let mut cmd = Command::new("rsync");
         cmd.kill_on_drop(true);
         if files.is_some() {
@@ -34,22 +35,26 @@ impl Syncer {
             ])
             .arg(&self.src)
             .arg(&self.dest);
-        let mut child = cmd.spawn().expect("failed to execute rsync");
+        let mut child = cmd.spawn().context("failed to spawn rsync")?;
         if let Some(files) = files
             && let Some(mut stdin) = child.stdin.take()
         {
-            stdin.write_all(files).await.unwrap();
+            stdin
+                .write_all(files)
+                .await
+                .context("failed to write to rsync stdin")?;
         }
-        let status = child.wait().await.unwrap();
+        let status = child.wait().await.context("failed to wait for rsync")?;
 
-        if !status.success() {
-            eprintln!("rsync failed with status: {}", status);
-            std::process::exit(status.code().unwrap_or(1));
+        if status.success() {
+            Ok(())
+        } else {
+            Err(anyhow!("rsync exited with status {}", status))
         }
     }
 
-    async fn sync_loop(&mut self, mut receiver: Receiver<PathBuf>) -> ! {
-        self.sync(None).await;
+    async fn sync_loop(&mut self, receiver: &mut Receiver<PathBuf>) -> Result<Infallible> {
+        self.sync(None).await?;
 
         loop {
             let mut paths = Vec::new();
@@ -57,17 +62,22 @@ impl Syncer {
             pin!(timer);
             loop {
                 let path = select! {
-                    p = receiver.recv() => p,
+                    p = receiver.recv() => p.context("sender is gone")?,
                     _ = &mut timer => break,
-                }
-                .unwrap();
+                };
                 if paths.is_empty() {
                     timer.set(sleep(Duration::from_millis(10)));
                 }
-                paths.extend_from_slice(path.to_str().unwrap().as_bytes());
+                paths.extend_from_slice(
+                    path.to_str()
+                        .with_context(|| {
+                            format!("cannot sync non-unicode path '{}'", path.to_string_lossy())
+                        })?
+                        .as_bytes(),
+                );
                 paths.push(0);
             }
-            self.sync(Some(&paths)).await;
+            self.sync(Some(&paths)).await?;
         }
     }
 }
@@ -76,8 +86,8 @@ pub(crate) async fn do_syncing(
     src: String,
     dest: String,
     filters: &[String],
-    receiver: Receiver<PathBuf>,
-) -> ! {
+    receiver: &mut Receiver<PathBuf>,
+) -> Error {
     let mut syncer = Syncer::new(src, dest, filters);
-    syncer.sync_loop(receiver).await;
+    syncer.sync_loop(receiver).await.unwrap_err()
 }

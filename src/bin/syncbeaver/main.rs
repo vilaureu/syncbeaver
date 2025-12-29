@@ -22,7 +22,7 @@ async fn main() {
 
     let mut join_set = JoinSet::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
-        let (sender, receiver) = tokio::sync::mpsc::channel(1024);
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
@@ -36,17 +36,22 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            do_syncing(
-                cloned_args.local.clone(),
-                cloned_args.remote.clone(),
-                &cloned_args.filter_to,
-                receiver,
-            )
-            .await;
+            let mut backoff = Backoff::new();
+            loop {
+                let error = do_syncing(
+                    cloned_args.local.clone(),
+                    cloned_args.remote.clone(),
+                    &cloned_args.filter_to,
+                    &mut receiver,
+                )
+                .await;
+                eprintln!("syncing to remote failed: {}", error);
+                backoff.wait().await;
+            }
         });
     }
     if matches!(args.dir, Direction::From | Direction::Both) {
-        let (sender, receiver) = tokio::sync::mpsc::channel(1024);
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
@@ -55,13 +60,18 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            do_syncing(
-                cloned_args.remote.clone(),
-                cloned_args.local.clone(),
-                &cloned_args.filter_from,
-                receiver,
-            )
-            .await;
+            let mut backoff = Backoff::new();
+            loop {
+                let error = do_syncing(
+                    cloned_args.remote.clone(),
+                    cloned_args.local.clone(),
+                    &cloned_args.filter_from,
+                    &mut receiver,
+                )
+                .await;
+                eprintln!("syncing from remote failed: {}", error);
+                backoff.wait().await;
+            }
         });
     }
 

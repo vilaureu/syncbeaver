@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Error, Result, anyhow};
+use anyhow::{Context, Error, Result};
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
 use tokio::sync::mpsc::Sender;
 use tokio_stream::StreamExt;
@@ -101,9 +101,10 @@ impl Watcher {
                 continue;
             };
             // Receiver shut down for good; so we should exit too.
-            if sender.send(file.to_owned()).await.is_err() {
-                return Err(anyhow!("receiver has been closed"));
-            }
+            sender
+                .send(file.to_owned())
+                .await
+                .context("receiver has been closed")?;
         }
     }
 }
