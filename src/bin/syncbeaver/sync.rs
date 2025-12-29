@@ -1,6 +1,7 @@
-use std::{convert::Infallible, path::PathBuf, process::Stdio, time::Duration};
+use std::{convert::Infallible, process::Stdio, time::Duration};
 
 use anyhow::{Context, Error, Result, anyhow};
+use syncbeaver::watcher::WatchEvent;
 use tokio::{io::AsyncWriteExt, pin, process::Command, select, sync::mpsc::Receiver, time::sleep};
 
 pub(crate) struct Syncer {
@@ -53,21 +54,26 @@ impl Syncer {
         }
     }
 
-    async fn sync_loop(&mut self, receiver: &mut Receiver<PathBuf>) -> Result<Infallible> {
+    async fn sync_loop(&mut self, receiver: &mut Receiver<WatchEvent>) -> Result<Infallible> {
         self.sync(None).await?;
 
         loop {
             let mut paths = Vec::new();
             let timer = sleep(Duration::MAX);
             pin!(timer);
-            loop {
-                let path = select! {
-                    p = receiver.recv() => p.context("sender is gone")?,
-                    _ = &mut timer => break,
+            let paths = loop {
+                let event = select! {
+                    e = receiver.recv() => e.context("sender is gone")?,
+                    _ = &mut timer => break Some(paths),
                 };
                 if paths.is_empty() {
                     timer.set(sleep(Duration::from_millis(10)));
                 }
+
+                let path = match event {
+                    WatchEvent::Discontinuity => break None,
+                    WatchEvent::Path(path) => path,
+                };
                 paths.extend_from_slice(
                     path.to_str()
                         .with_context(|| {
@@ -76,8 +82,8 @@ impl Syncer {
                         .as_bytes(),
                 );
                 paths.push(0);
-            }
-            self.sync(Some(&paths)).await?;
+            };
+            self.sync(paths.as_deref()).await?;
         }
     }
 }
@@ -86,7 +92,7 @@ pub(crate) async fn do_syncing(
     src: String,
     dest: String,
     filters: &[String],
-    receiver: &mut Receiver<PathBuf>,
+    receiver: &mut Receiver<WatchEvent>,
 ) -> Error {
     let mut syncer = Syncer::new(src, dest, filters);
     syncer.sync_loop(receiver).await.unwrap_err()

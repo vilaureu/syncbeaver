@@ -1,11 +1,9 @@
-use std::{
-    path::{Path, PathBuf},
-    process::Stdio,
-};
+use std::{path::Path, process::Stdio};
 
+use syncbeaver::watcher::WatchEvent;
 use tokio::{io::AsyncReadExt, process::Command, sync::mpsc::Sender};
 
-pub(crate) async fn do_spy(path: &Path, sender: Sender<PathBuf>) -> ! {
+pub(crate) async fn do_spy(path: &Path, sender: Sender<WatchEvent>) -> ! {
     let path = path.as_os_str().to_str().unwrap();
     let (mut cmd, path) = match path.split_once(':') {
         Some((host, path)) => {
@@ -38,11 +36,13 @@ pub(crate) async fn do_spy(path: &Path, sender: Sender<PathBuf>) -> ! {
             let mut rest = output.split_off(idx + 1);
             std::mem::swap(&mut rest, &mut output);
             assert_eq!(rest.pop(), Some(0));
-            let path = rest;
-            sender
-                .send(String::from_utf8(path).unwrap().into())
-                .await
-                .unwrap();
+            let event = rest;
+            let event = match event.first() {
+                Some(b'1') => WatchEvent::Path(str::from_utf8(&event[1..]).unwrap().into()),
+                Some(b'2') => WatchEvent::Discontinuity,
+                _ => panic!("received invalid event from remote watcher"),
+            };
+            sender.send(event).await.unwrap();
         }
     }
 }

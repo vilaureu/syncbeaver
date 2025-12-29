@@ -64,7 +64,13 @@ impl Watcher {
         Ok(())
     }
 
-    async fn do_watching(&mut self, sender: &Sender<PathBuf>) -> Result<Infallible> {
+    async fn do_watching(&mut self, sender: &Sender<WatchEvent>) -> Result<Infallible> {
+        // Initiate synchronization after we set up all watches.
+        sender
+            .send(WatchEvent::Discontinuity)
+            .await
+            .context("receiver has been closed")?;
+
         loop {
             let event = self
                 .stream
@@ -100,9 +106,9 @@ impl Watcher {
                 );
                 continue;
             };
-            // Receiver shut down for good; so we should exit too.
+            // If the receiver shut down for good; so we should exit too.
             sender
-                .send(file.to_owned())
+                .send(file.to_owned().into())
                 .await
                 .context("receiver has been closed")?;
         }
@@ -110,10 +116,21 @@ impl Watcher {
 }
 
 #[must_use]
-pub async fn do_watching(root: &Path, sender: &Sender<PathBuf>) -> Error {
+pub async fn do_watching(root: &Path, sender: &Sender<WatchEvent>) -> Error {
     let mut watcher = match Watcher::new(root) {
         Ok(watcher) => watcher,
         Err(e) => return e,
     };
     watcher.do_watching(sender).await.unwrap_err()
+}
+
+pub enum WatchEvent {
+    Path(PathBuf),
+    Discontinuity,
+}
+
+impl From<PathBuf> for WatchEvent {
+    fn from(path: PathBuf) -> Self {
+        WatchEvent::Path(path)
+    }
 }

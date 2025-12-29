@@ -29,10 +29,10 @@ async fn test() {
 
     fs::write(dir.path().join("a"), "").unwrap();
     fs::create_dir(dir.path().join("b")).unwrap();
-    expect_output(&mut stdout, vec!["a", "b"]).await;
+    expect_output(&mut stdout, vec!["2", "1a", "1b"]).await;
 
     fs::write(dir.path().join("b/c"), "").unwrap();
-    expect_output(&mut stdout, vec!["b/c"]).await;
+    expect_output(&mut stdout, vec!["1b/c"]).await;
 
     drop(child);
 }
@@ -49,8 +49,7 @@ async fn expect_output(stdout: &mut ChildStdout, mut expected: Vec<&str>) {
         };
         assert_ne!(0, result.unwrap(), "unexpected EOF");
     }
-    assert_eq!(output.last().cloned(), Some(0));
-    output.pop();
+    assert_eq!(output.pop(), Some(0));
     let mut output: Vec<_> = output
         .split(|&b| b == 0)
         .map(|p| str::from_utf8(p).unwrap().to_string())

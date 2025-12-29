@@ -7,7 +7,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use syncbeaver::watcher::do_watching;
+use syncbeaver::watcher::{WatchEvent, do_watching};
 use tokio::{task::JoinSet, time::sleep};
 
 use crate::{
@@ -37,6 +37,10 @@ async fn main() {
         let cloned_args = args.clone();
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
+            // Wait for the watcher to be ready before syncing.
+            if let Some(event) = receiver.recv().await {
+                assert!(matches!(event, WatchEvent::Discontinuity));
+            }
             loop {
                 let error = do_syncing(
                     cloned_args.local.clone(),
@@ -62,6 +66,10 @@ async fn main() {
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
             loop {
+                // Wait for the watcher to be ready before syncing.
+                if let Some(event) = receiver.recv().await {
+                    assert!(matches!(event, WatchEvent::Discontinuity));
+                }
                 let error = do_syncing(
                     cloned_args.remote.clone(),
                     cloned_args.local.clone(),
