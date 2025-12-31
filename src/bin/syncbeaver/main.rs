@@ -61,9 +61,7 @@ async fn main() {
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
             loop {
-                let error = match do_spy(&cloned_args.remote, &sender).await {
-                    Err(e) => e,
-                };
+                let Err(error) = do_spy(&cloned_args.remote, &sender).await;
                 eprintln!("remote inotify watching failed: {:#}", error);
                 backoff.wait().await;
             }
