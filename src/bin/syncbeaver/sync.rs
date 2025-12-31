@@ -19,7 +19,6 @@ impl Syncer {
 
     async fn sync(&self, files: Option<&[u8]>) -> Result<()> {
         let mut cmd = Command::new("rsync");
-        cmd.kill_on_drop(true);
         if files.is_some() {
             cmd.args(["--files-from=-", "--from0"]);
             cmd.stdin(Stdio::piped());
@@ -35,7 +34,8 @@ impl Syncer {
                 "--",
             ])
             .arg(&self.src)
-            .arg(&self.dest);
+            .arg(&self.dest)
+            .kill_on_drop(true);
         let mut child = cmd.spawn().context("failed to spawn rsync")?;
         if let Some(files) = files
             && let Some(mut stdin) = child.stdin.take()
@@ -95,5 +95,7 @@ pub(crate) async fn do_syncing(
     receiver: &mut Receiver<WatchEvent>,
 ) -> Error {
     let mut syncer = Syncer::new(src, dest, filters);
-    syncer.sync_loop(receiver).await.unwrap_err()
+    match syncer.sync_loop(receiver).await {
+        Err(e) => e,
+    }
 }

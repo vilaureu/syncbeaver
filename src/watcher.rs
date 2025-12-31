@@ -121,7 +121,9 @@ pub async fn do_watching(root: &Path, sender: &Sender<WatchEvent>) -> Error {
         Ok(watcher) => watcher,
         Err(e) => return e,
     };
-    watcher.do_watching(sender).await.unwrap_err()
+    match watcher.do_watching(sender).await {
+        Err(e) => e,
+    }
 }
 
 pub enum WatchEvent {

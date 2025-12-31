@@ -59,7 +59,14 @@ async fn main() {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            do_spy(Path::new(&cloned_args.remote), sender).await;
+            let mut backoff = Backoff::new();
+            loop {
+                let error = match do_spy(&cloned_args.remote, &sender).await {
+                    Err(e) => e,
+                };
+                eprintln!("remote inotify watching failed: {:#}", error);
+                backoff.wait().await;
+            }
         });
 
         let cloned_args = args.clone();
