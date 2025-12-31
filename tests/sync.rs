@@ -367,15 +367,15 @@ impl Sshd {
             "
                 Port 2222
                 ListenAddress 127.0.0.115
-                HostKey key
-                AuthorizedKeysFile {}/key.pub
+                HostKey {dir}/key
+                AuthorizedKeysFile {dir}/key.pub
                 PasswordAuthentication no
                 StrictModes no
-                SetEnv PATH={}
+                SetEnv PATH={path}
                 PidFile sshd.pid
             ",
-            dir.path().to_str().unwrap(),
-            extended_path().to_str().unwrap()
+            dir = dir.path().to_str().unwrap(),
+            path = extended_path().to_str().unwrap()
         );
         fs::write(dir.path().join("sshd_config"), contents).unwrap();
 
@@ -392,7 +392,7 @@ impl Sshd {
 
         let success = Command::new(sshd_path)
             .current_dir(&dir)
-            .args(["-f", "sshd_config"])
+            .args(["-ef", "sshd_config"])
             .status()
             .unwrap()
             .success();

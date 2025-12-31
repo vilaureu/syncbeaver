@@ -34,7 +34,11 @@ pub(crate) async fn do_spy(
             .read_buf(&mut output)
             .await
             .context("reading from remote syncbeaver_notify process failed")?;
-        assert_ne!(read, 0);
+        if read == 0 {
+            return Err(anyhow!(
+                "remote syncbeaver_notify process exited unexpectedly"
+            ));
+        }
         while let Some((idx, _)) = output.iter().enumerate().find(|&(_, &b)| b == 0) {
             let mut rest = output.split_off(idx + 1);
             std::mem::swap(&mut rest, &mut output);
