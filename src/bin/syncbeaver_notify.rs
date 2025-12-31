@@ -28,13 +28,13 @@ async fn main() -> ExitCode {
 
     let watcher = spawn(async move {
         let error = do_watching(Path::new(&args.dir), &sender).await;
-        eprintln!("inotify watching failed: {}", error);
+        eprintln!("inotify watching failed: {:?}", error);
         // Dropping the sender will close the channel and thus terminate the receiver loop and the
         // whole process.
     });
 
     if let Err(error) = output_loop(receiver).await {
-        eprintln!("output loop failed: {}", error);
+        eprintln!("output loop failed: {:?}", error);
     }
 
     if let Err(error) = watcher.await {

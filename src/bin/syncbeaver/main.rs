@@ -29,7 +29,7 @@ async fn main() {
             let mut backoff = Backoff::new();
             loop {
                 let error = do_watching(Path::new(&cloned_args.local), &sender).await;
-                eprintln!("local inotify watching failed: {}", error);
+                eprintln!("local inotify watching failed: {:#}", error);
                 backoff.wait().await;
             }
         });
@@ -49,7 +49,7 @@ async fn main() {
                     &mut receiver,
                 )
                 .await;
-                eprintln!("syncing to remote failed: {}", error);
+                eprintln!("syncing to remote failed: {:#}", error);
                 backoff.wait().await;
             }
         });
@@ -77,7 +77,7 @@ async fn main() {
                     &mut receiver,
                 )
                 .await;
-                eprintln!("syncing from remote failed: {}", error);
+                eprintln!("syncing from remote failed: {:#}", error);
                 backoff.wait().await;
             }
         });
