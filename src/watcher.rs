@@ -9,16 +9,20 @@ use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
 use tokio::sync::mpsc::Sender;
 use tokio_stream::StreamExt;
 
-struct Watcher {
+use crate::filter::FilterChain;
+
+struct Watcher<'c> {
     root: PathBuf,
+    filters: &'c FilterChain,
     stream: EventStream<Box<[u8]>>,
     descriptors: HashMap<WatchDescriptor, Box<Path>>,
 }
 
-impl Watcher {
-    fn new(root: &Path) -> Result<Self> {
+impl<'c> Watcher<'c> {
+    fn new(root: &Path, filters: &'c FilterChain) -> Result<Self> {
         let mut this = Self {
             root: root.to_owned(),
+            filters,
             stream: Inotify::init()
                 .and_then(|inotify| inotify.into_event_stream(vec![0; 8192].into_boxed_slice()))
                 .context("failed to initialize inotify")?,
@@ -29,6 +33,10 @@ impl Watcher {
     }
 
     fn add(&mut self, path: &Path) -> Result<()> {
+        if self.filters.excludes(path) {
+            return Ok(());
+        }
+
         // TODO: Apply filters to watches too.
         let full_path = self.root.join(path);
         let descriptor = self
@@ -109,8 +117,8 @@ impl Watcher {
 }
 
 #[must_use]
-pub async fn do_watching(root: &Path, sender: &Sender<WatchEvent>) -> Error {
-    let mut watcher = match Watcher::new(root) {
+pub async fn do_watching(root: &Path, filters: &FilterChain, sender: &Sender<WatchEvent>) -> Error {
+    let mut watcher = match Watcher::new(root, filters) {
         Ok(watcher) => watcher,
         Err(e) => return e,
     };

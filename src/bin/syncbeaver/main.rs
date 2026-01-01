@@ -2,11 +2,14 @@ mod args;
 mod spy;
 mod sync;
 
+use anyhow::{Result, anyhow};
 use clap::Parser;
 use std::{
+    convert::Infallible,
     path::Path,
     time::{Duration, Instant},
 };
+use syncbeaver::filter::FilterChain;
 use syncbeaver::watcher::{WatchEvent, do_watching};
 use tokio::{task::JoinSet, time::sleep};
 
@@ -17,8 +20,10 @@ use crate::{
 };
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() {
+async fn main() -> Result<Infallible> {
     let args = Args::parse();
+
+    let filters_to = FilterChain::new(&args.filter_to)?;
 
     let mut join_set = JoinSet::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
@@ -28,7 +33,7 @@ async fn main() {
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
             loop {
-                let error = do_watching(Path::new(&cloned_args.local), &sender).await;
+                let error = do_watching(Path::new(&cloned_args.local), &filters_to, &sender).await;
                 eprintln!("local inotify watching failed: {:#}", error);
                 backoff.wait().await;
             }
@@ -54,6 +59,7 @@ async fn main() {
             }
         });
     }
+
     if matches!(args.dir, Direction::From | Direction::Both) {
         let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
 
@@ -61,7 +67,8 @@ async fn main() {
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
             loop {
-                let Err(error) = do_spy(&cloned_args.remote, &sender).await;
+                let Err(error) =
+                    do_spy(&cloned_args.remote, &cloned_args.filter_from, &sender).await;
                 eprintln!("remote inotify watching failed: {:#}", error);
                 backoff.wait().await;
             }
@@ -88,7 +95,9 @@ async fn main() {
         });
     }
 
-    join_set.join_next().await.unwrap().unwrap();
+    match join_set.join_next().await.unwrap() {
+        Err(e) => Err(anyhow!("some task failed: {:#}", e)),
+    }
 }
 
 struct Backoff {

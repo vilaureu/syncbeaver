@@ -6,6 +6,7 @@ use tokio::{io::AsyncReadExt, process::Command, sync::mpsc::Sender};
 
 pub(crate) async fn do_spy(
     path: &str,
+    filters: &[String],
     sender: &Sender<WatchEvent>,
 ) -> Result<Infallible, anyhow::Error> {
     let (mut cmd, path) = match path.split_once(':') {
@@ -19,6 +20,7 @@ pub(crate) async fn do_spy(
     let child = cmd
         .arg("--")
         .arg(path)
+        .args(filters)
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()

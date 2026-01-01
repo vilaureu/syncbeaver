@@ -2,7 +2,10 @@ use std::{path::Path, process::ExitCode};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use syncbeaver::watcher::{WatchEvent, do_watching};
+use syncbeaver::{
+    filter::FilterChain,
+    watcher::{WatchEvent, do_watching},
+};
 use tokio::{
     io::{AsyncWriteExt, stdout},
     spawn,
@@ -19,15 +22,25 @@ use tokio::{
 struct Args {
     /// Directory to watch
     dir: String,
+    // Filter rules to exclude directories from watching
+    filters: Vec<String>,
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let args = Args::parse();
+    let filters = match FilterChain::new(&args.filters) {
+        Ok(filters) => filters,
+        Err(error) => {
+            eprintln!("{:?}", error);
+            return ExitCode::FAILURE;
+        }
+    };
+
     let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
     let watcher = spawn(async move {
-        let error = do_watching(Path::new(&args.dir), &sender).await;
+        let error = do_watching(Path::new(&args.dir), &filters, &sender).await;
         eprintln!("inotify watching failed: {:?}", error);
         // Dropping the sender will close the channel and thus terminate the receiver loop and the
         // whole process.

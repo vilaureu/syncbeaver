@@ -126,6 +126,8 @@ fn removed() {
 #[test]
 fn filter() {
     let mut harness = Harness::prepare();
+    harness.spawn_with(&["-t=+ /in", "-t=- exx/", "-t=- /*", "to"]);
+
     let ex = "ex";
     harness.local().create_file(ex);
     harness.local().create_dir("in");
@@ -135,7 +137,8 @@ fn filter() {
     let exex = "in/exx/ex";
     harness.local().create_file(exex);
 
-    harness.spawn_with(&["-t=+ /in", "-t=- exx/", "-t=- /*", "to"]);
+    wait();
+
     harness.remote().assert_file(r#in);
     harness.remote().not_exists(ex);
     harness.remote().not_exists(exex);
@@ -144,6 +147,8 @@ fn filter() {
 #[test]
 fn from() {
     let mut harness = Harness::prepare();
+    harness.spawn_with(&["-f=+ /in", "-f=- exx/", "-f=- /*", "from"]);
+
     let ex = "ex";
     harness.remote().create_file(ex);
     harness.remote().create_dir("in");
@@ -153,7 +158,8 @@ fn from() {
     let exex = "in/exx/ex";
     harness.remote().create_file(exex);
 
-    harness.spawn_with(&["-f=+ /in", "-f=- exx/", "-f=- /*", "from"]);
+    wait();
+
     harness.local().assert_file(r#in);
     harness.local().not_exists(ex);
     harness.local().not_exists(exex);
