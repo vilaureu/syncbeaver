@@ -24,17 +24,18 @@ impl Watcher {
                 .context("failed to initialize inotify")?,
             descriptors: Default::default(),
         };
-        this.add(root)?;
+        this.add(Path::new(""))?;
         Ok(this)
     }
 
     fn add(&mut self, path: &Path) -> Result<()> {
         // TODO: Apply filters to watches too.
+        let full_path = self.root.join(path);
         let descriptor = self
             .stream
             .watches()
             .add(
-                path,
+                &full_path,
                 WatchMask::MODIFY | WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVE,
             )
             .with_context(|| {
@@ -46,7 +47,7 @@ impl Watcher {
         self.descriptors
             .insert(descriptor, path.to_path_buf().into_boxed_path());
         let read_err = || format!("failed to read directory '{}'", path.to_string_lossy());
-        for child in path.read_dir().with_context(read_err)? {
+        for child in full_path.read_dir().with_context(read_err)? {
             let child = child.with_context(read_err)?;
             if child
                 .file_type()
@@ -88,7 +89,7 @@ impl Watcher {
                 .get(&event.wd)
                 .context("inotify event with unknown descriptor")?;
             let path = parent.join(name);
-            if path.is_dir()
+            if self.root.join(&path).is_dir()
                 && event
                     .mask
                     .intersects(EventMask::MOVED_TO | EventMask::CREATE)
@@ -98,17 +99,9 @@ impl Watcher {
 
             // TODO: Delete descriptors when deleted or moved (?).
 
-            let Ok(file) = path.strip_prefix(&self.root) else {
-                eprintln!(
-                    "warning: inotify event path '{}' is not under root '{}'",
-                    path.to_string_lossy(),
-                    self.root.to_string_lossy()
-                );
-                continue;
-            };
             // If the receiver shut down for good; so we should exit too.
             sender
-                .send(file.to_owned().into())
+                .send(path.to_owned().into())
                 .await
                 .context("receiver has been closed")?;
         }
