@@ -15,6 +15,7 @@ changes in a timely manner.
 - Linux
 - Rust toolchain (cargo)
 - rsync
+- xargs
 - You need to make the `syncbeaver_notify` binary available in the _PATH_ of the remote host.
 
 ## Quick start

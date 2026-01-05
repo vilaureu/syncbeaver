@@ -1,32 +1,24 @@
 use std::{convert::Infallible, process::Stdio};
 
-use anyhow::{Context, anyhow};
+use anyhow::{Context, Result, anyhow};
 use syncbeaver::watcher::WatchEvent;
-use tokio::{io::AsyncReadExt, process::Command, sync::mpsc::Sender};
+use tokio::io::AsyncWriteExt;
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+    sync::mpsc::Sender,
+};
 
 pub(crate) async fn do_spy(
     path: &str,
     filters: &[String],
     sender: &Sender<WatchEvent>,
-) -> Result<Infallible, anyhow::Error> {
-    let (mut cmd, path) = match path.split_once(':') {
-        Some((host, path)) => {
-            let mut cmd = Command::new("ssh");
-            cmd.args([host, "--", "syncbeaver_notify"]);
-            (cmd, path)
-        }
-        None => (Command::new("syncbeaver_notify"), path),
+) -> Result<Infallible> {
+    let mut child = match path.split_once(':') {
+        Some((host, path)) => spawn_remote(host, path, filters).await?,
+        None => spawn_local(path, filters)?,
     };
-    let child = cmd
-        .arg("--")
-        .arg(path)
-        .args(filters)
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("failed to spawn syncbeaver_notify process on remote host")?;
 
-    let mut child = child;
     let mut output = Vec::new();
     loop {
         let read = child
@@ -58,4 +50,51 @@ pub(crate) async fn do_spy(
             sender.send(event).await.context("receiver closed")?;
         }
     }
+}
+
+fn spawn_local(path: &str, filters: &[String]) -> Result<Child> {
+    Command::new("syncbeaver_notify")
+        .arg("--")
+        .arg(path)
+        .args(filters)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("failed to spawn syncbeaver_notify process on remote host")
+}
+
+async fn spawn_remote(host: &str, path: &str, filters: &[String]) -> Result<Child> {
+    let mut child = Command::new("ssh")
+        .args([
+            host,
+            "--",
+            "xargs",
+            "--null",
+            "--",
+            "syncbeaver_notify",
+            "--",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("failed to spawn syncbeaver_notify process on remote host")?;
+
+    let mut stdin = child.stdin.take().unwrap();
+    const WRITE_ERROR: &str = "failed to send arguments to remote syncbeaver_notify process";
+    stdin
+        .write_all(path.as_bytes())
+        .await
+        .context(WRITE_ERROR)?;
+    stdin.write_all(&[0]).await.context(WRITE_ERROR)?;
+    for filter in filters {
+        stdin
+            .write_all(filter.as_bytes())
+            .await
+            .context(WRITE_ERROR)?;
+        stdin.write_all(&[0]).await.context(WRITE_ERROR)?
+    }
+    stdin.shutdown().await.context(WRITE_ERROR)?;
+
+    Ok(child)
 }
