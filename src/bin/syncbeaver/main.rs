@@ -48,6 +48,7 @@ async fn main() -> Result<Infallible> {
             }
             loop {
                 let error = do_syncing(
+                    "to",
                     cloned_args.local.clone(),
                     cloned_args.remote.clone(),
                     &cloned_args.filter_to,
@@ -83,6 +84,7 @@ async fn main() -> Result<Infallible> {
                     assert!(matches!(event, WatchEvent::Discontinuity));
                 }
                 let error = do_syncing(
+                    "from",
                     cloned_args.remote.clone(),
                     cloned_args.local.clone(),
                     &cloned_args.filter_from,

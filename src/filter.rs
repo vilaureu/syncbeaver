@@ -20,7 +20,7 @@ impl FilterChain {
         for rule in rules {
             filters.push(
                 Filter::new(rule.as_ref()).with_context(|| {
-                    format!("failed to compile filter rule '{}'", rule.as_ref())
+                    format!("failed to compile filter rule “{}”", rule.as_ref())
                 })?,
             );
         }
@@ -30,7 +30,7 @@ impl FilterChain {
     pub fn excludes(&self, path: &Path) -> bool {
         let Some(path) = path.to_str() else {
             eprintln!(
-                "warning: cannot apply filter to non-unicode path '{}'",
+                "warning: cannot apply filter to non-unicode path “{}”",
                 path.to_string_lossy()
             );
             return false;

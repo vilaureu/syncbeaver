@@ -70,7 +70,7 @@ async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
                     path.to_str()
                         .with_context(|| {
                             format!(
-                                "cannot handle non-unicode path '{}'",
+                                "cannot handle non-unicode path “{}”",
                                 path.to_string_lossy()
                             )
                         })?

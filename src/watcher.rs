@@ -48,20 +48,20 @@ impl<'c> Watcher<'c> {
             )
             .with_context(|| {
                 format!(
-                    "failed to add inotify watch for '{}'",
-                    path.to_string_lossy()
+                    "failed to add inotify watch for “{}”",
+                    full_path.to_string_lossy()
                 )
             })?;
         self.descriptors
             .insert(descriptor, path.to_path_buf().into_boxed_path());
-        let read_err = || format!("failed to read directory '{}'", path.to_string_lossy());
+        let read_err = || format!("failed to read directory “{}”", full_path.to_string_lossy());
         for child in full_path.read_dir().with_context(read_err)? {
             let child = child.with_context(read_err)?;
             if child
                 .file_type()
                 .with_context(|| {
                     format!(
-                        "failed to get file type of '{}'",
+                        "failed to get file type of “{}”",
                         child.path().to_string_lossy()
                     )
                 })?
