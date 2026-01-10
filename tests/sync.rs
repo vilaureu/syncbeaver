@@ -352,7 +352,8 @@ impl Sshd {
         fs::write(
             &ssh_path,
             format!(
-                "#!/bin/sh\nexec /usr/bin/ssh -F '{}' -o UserKnownHostsFile={} \"$@\"\n",
+                "#!/bin/sh\nPATH=\"${{PATH//{}}}\" exec ssh -F '{}' -o UserKnownHostsFile={} \"$@\"\n",
+                dir.path().to_str().unwrap().replace("/", r"\/"),
                 ssh_config_path.to_str().unwrap(),
                 known_hosts_path.to_str().unwrap()
             ),
