@@ -347,13 +347,19 @@ impl Sshd {
         let ssh_config_path = dir.path().join("ssh_config");
         fs::write(&ssh_config_path, contents).unwrap();
 
+        let command_output = Command::new("sh")
+            .args(["-c", "command -v ssh"])
+            .output()
+            .unwrap();
+        assert!(command_output.status.success());
+        let ssh_path_orig = str::from_utf8(&command_output.stdout).unwrap().trim_end();
+
         let known_hosts_path = dir.path().join("known_hosts");
         let ssh_path = dir.path().join("ssh");
         fs::write(
             &ssh_path,
             format!(
-                "#!/bin/sh\nPATH=\"${{PATH//{}}}\" exec ssh -F '{}' -o UserKnownHostsFile={} \"$@\"\n",
-                dir.path().to_str().unwrap().replace("/", r"\/"),
+                "#!/bin/sh\nexec {ssh_path_orig} -F {} -o UserKnownHostsFile={} \"$@\"\n",
                 ssh_config_path.to_str().unwrap(),
                 known_hosts_path.to_str().unwrap()
             ),
