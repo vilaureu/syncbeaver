@@ -23,7 +23,9 @@
               lockFile = ./Cargo.lock;
             };
             src = ./.;
-            preCheck = "export PATH=${pkgs.rsync + "/bin"}:${pkgs.openssh + "/bin"}:$PATH";
+            preCheck = "export PATH=${pkgs.rsync + "/bin"}:$PATH";
+            # The SSH test does not work for a nixbld user because they have a nologin shell.
+            cargoTestFlags = "-- --skip ssh";
           };
         }
       );
