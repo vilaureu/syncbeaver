@@ -37,7 +37,7 @@ impl<'c> Watcher<'c> {
             return Ok(());
         }
 
-        // TODO: Apply filters to watches too.
+        // TODO: Ignore any not-found errors that are due to racy file deletions/renames.
         let full_path = self.root.join(path);
         let descriptor = self
             .stream

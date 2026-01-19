@@ -79,6 +79,7 @@ impl Syncer {
 
         loop {
             let mut paths = Vec::new();
+            // TODO: We should better wait for quiescence than just a fixed amount.
             let timer = sleep(Duration::MAX);
             pin!(timer);
             let paths = loop {

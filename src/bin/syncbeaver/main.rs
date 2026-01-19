@@ -78,11 +78,11 @@ async fn main() -> Result<Infallible> {
         let cloned_args = args.clone();
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
+            // Wait for the watcher to be ready before syncing.
+            if let Some(event) = receiver.recv().await {
+                assert!(matches!(event, WatchEvent::Discontinuity));
+            }
             loop {
-                // Wait for the watcher to be ready before syncing.
-                if let Some(event) = receiver.recv().await {
-                    assert!(matches!(event, WatchEvent::Discontinuity));
-                }
                 let error = do_syncing(
                     "from",
                     cloned_args.remote.clone(),
