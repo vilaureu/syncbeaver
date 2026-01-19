@@ -86,8 +86,8 @@ fn compile_filter_rule(mut rule: &str) -> Result<Regex> {
     }
 
     while !rule.is_empty() {
-        if rule == "***" {
-            re.push_str(".*");
+        if rule == "/***" {
+            re.push_str("(?:/.*)?");
             break;
         } else if rule.starts_with("**") {
             re.push_str(".*");
@@ -120,7 +120,7 @@ mod tests {
             ("/foo/bar", "^foo/bar$"),
             ("/foo/*/bar", "^foo/[^/]*/bar$"),
             ("/foo/**/bar", "^foo/.*/bar$"),
-            ("/foo/***", "^foo/.*$"),
+            ("/foo/***", "^foo(?:/.*)?$"),
             ("/foo/bar/", "^foo/bar$"),
             ("foo/bar", "foo/bar$"),
             ("/foo?bar", "^foo[^/]bar$"),
