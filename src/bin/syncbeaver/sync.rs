@@ -1,18 +1,30 @@
 use std::{convert::Infallible, process::Stdio, time::Duration};
 
-use anyhow::{Context, Error, Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use syncbeaver::watcher::WatchEvent;
 use tokio::{io::AsyncWriteExt, pin, process::Command, select, sync::mpsc::Receiver, time::sleep};
+
+use crate::Backoff;
+
+const QUIESCENCE: Duration = Duration::from_millis(100);
 
 pub(crate) struct Syncer {
     direction: &'static str,
     src: String,
     dest: String,
     args: Vec<String>,
+    receiver: Receiver<WatchEvent>,
+    paths: Option<Vec<u8>>,
 }
 
 impl Syncer {
-    fn new(direction: &'static str, src: String, dest: String, filters: &[String]) -> Self {
+    fn new(
+        direction: &'static str,
+        src: String,
+        dest: String,
+        filters: &[String],
+        receiver: Receiver<WatchEvent>,
+    ) -> Self {
         let args: Vec<_> = filters.iter().map(|f| format!("--filter={f}")).collect();
 
         Self {
@@ -20,12 +32,15 @@ impl Syncer {
             src,
             dest,
             args,
+            receiver,
+            // Wait for the watcher to be ready before syncing.
+            paths: Some(Default::default()),
         }
     }
 
-    async fn sync(&self, files: Option<&[u8]>) -> Result<()> {
+    async fn sync(&mut self) -> Result<()> {
         let mut cmd = Command::new("rsync");
-        if files.is_some() {
+        if self.paths.is_some() {
             cmd.args(["--files-from=-", "--from0"]);
             cmd.stdin(Stdio::piped());
         }
@@ -43,70 +58,72 @@ impl Syncer {
             .arg(&self.dest)
             .kill_on_drop(true);
         let mut child = cmd.spawn().context("failed to spawn rsync")?;
-        if let Some(files) = files
+        if let Some(paths) = self.paths.as_deref()
             && let Some(mut stdin) = child.stdin.take()
         {
             stdin
-                .write_all(files)
+                .write_all(paths)
                 .await
                 .context("failed to write to rsync stdin")?;
         }
         let status = child.wait().await.context("failed to wait for rsync")?;
 
         if status.success() {
+            self.paths = Some(Default::default());
             Ok(())
         } else {
             Err(anyhow!("rsync exited with status {}", status))
         }
     }
 
-    async fn sync_with_msg(&mut self, files: Option<&[u8]>) -> Result<()> {
-        let future = self.sync(files);
-        pin!(future);
+    async fn sync_loop(&mut self) -> Result<Infallible> {
+        loop {
+            if let Some(paths) = self.paths.as_deref()
+                && paths.is_empty()
+                && let Err(e) = self.receive_paths().await
+            {
+                self.paths = None;
+                return Err(e);
+            }
 
-        select! {
-            r = &mut future => return r,
-            _ = sleep(Duration::from_secs(3)) => (),
+            eprintln!("starting “{}” rsync", self.direction);
+            self.sync().await?;
+            eprintln!("“{}” rsync finished", self.direction);
         }
-        eprintln!("long “{}” rsync operation still going on…", self.direction);
-        let result = future.await;
-        eprintln!("long “{}” rsync operation finished", self.direction);
-        result
     }
 
-    async fn sync_loop(&mut self, receiver: &mut Receiver<WatchEvent>) -> Result<Infallible> {
-        self.sync_with_msg(None).await?;
-
+    async fn receive_paths(&mut self) -> Result<()> {
+        let paths = self
+            .paths
+            .as_mut()
+            .expect("receive_paths called when full sync has been scheduled");
+        let timer = sleep(Duration::MAX);
+        pin!(timer);
         loop {
-            let mut paths = Vec::new();
-            // TODO: We should better wait for quiescence than just a fixed amount.
-            let timer = sleep(Duration::MAX);
-            pin!(timer);
-            let paths = loop {
-                let event = select! {
-                    e = receiver.recv() => e.context("sender is gone")?,
-                    _ = &mut timer => break Some(paths),
-                };
-                if paths.is_empty() {
-                    timer.set(sleep(Duration::from_millis(10)));
-                }
-
-                let path = match event {
-                    WatchEvent::Discontinuity => break None,
-                    WatchEvent::Path(path) => path,
-                };
-                paths.extend_from_slice(
-                    path.to_str()
-                        .with_context(|| {
-                            format!("cannot sync non-unicode path “{}”", path.to_string_lossy())
-                        })?
-                        .as_bytes(),
-                );
-                paths.push(0);
+            let event = select! {
+                e = self.receiver.recv() => e.context("sender is gone")?,
+                _ = &mut timer => break,
             };
-            eprintln!("starting “{}” rsync", self.direction,);
-            self.sync_with_msg(paths.as_deref()).await?;
+            timer.set(sleep(QUIESCENCE));
+
+            let path = match event {
+                WatchEvent::Discontinuity => {
+                    self.paths = None;
+                    break;
+                }
+                WatchEvent::Path(path) => path,
+            };
+            paths.extend_from_slice(
+                path.to_str()
+                    .with_context(|| {
+                        format!("cannot sync non-unicode path '{}'", path.to_string_lossy())
+                    })?
+                    .as_bytes(),
+            );
+            paths.push(0);
         }
+
+        Ok(())
     }
 }
 
@@ -115,10 +132,14 @@ pub(crate) async fn do_syncing(
     src: String,
     dest: String,
     filters: &[String],
-    receiver: &mut Receiver<WatchEvent>,
-) -> Error {
-    let mut syncer = Syncer::new(direction, src, dest, filters);
-    match syncer.sync_loop(receiver).await {
-        Err(e) => e,
+    receiver: Receiver<WatchEvent>,
+) -> ! {
+    let mut syncer = Syncer::new(direction, src, dest, filters, receiver);
+
+    let mut backoff = Backoff::new();
+    loop {
+        let Err(error) = syncer.sync_loop().await;
+        eprintln!("syncing {} remote failed: {:#}", direction, error);
+        backoff.wait().await;
     }
 }

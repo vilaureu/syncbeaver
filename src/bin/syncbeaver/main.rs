@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 use syncbeaver::filter::FilterChain;
-use syncbeaver::watcher::{WatchEvent, do_watching};
+use syncbeaver::watcher::do_watching;
 use tokio::{task::JoinSet, time::sleep};
 
 use crate::{
@@ -27,7 +27,7 @@ async fn main() -> Result<Infallible> {
 
     let mut join_set = JoinSet::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
-        let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
+        let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
@@ -41,28 +41,19 @@ async fn main() -> Result<Infallible> {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            let mut backoff = Backoff::new();
-            // Wait for the watcher to be ready before syncing.
-            if let Some(event) = receiver.recv().await {
-                assert!(matches!(event, WatchEvent::Discontinuity));
-            }
-            loop {
-                let error = do_syncing(
-                    "to",
-                    cloned_args.local.clone(),
-                    cloned_args.remote.clone(),
-                    &cloned_args.filter_to,
-                    &mut receiver,
-                )
-                .await;
-                eprintln!("syncing to remote failed: {:#}", error);
-                backoff.wait().await;
-            }
+            do_syncing(
+                "to",
+                cloned_args.local,
+                cloned_args.remote,
+                &cloned_args.filter_to,
+                receiver,
+            )
+            .await;
         });
     }
 
     if matches!(args.dir, Direction::From | Direction::Both) {
-        let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
+        let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
@@ -77,23 +68,14 @@ async fn main() -> Result<Infallible> {
 
         let cloned_args = args.clone();
         join_set.spawn(async move {
-            let mut backoff = Backoff::new();
-            // Wait for the watcher to be ready before syncing.
-            if let Some(event) = receiver.recv().await {
-                assert!(matches!(event, WatchEvent::Discontinuity));
-            }
-            loop {
-                let error = do_syncing(
-                    "from",
-                    cloned_args.remote.clone(),
-                    cloned_args.local.clone(),
-                    &cloned_args.filter_from,
-                    &mut receiver,
-                )
-                .await;
-                eprintln!("syncing from remote failed: {:#}", error);
-                backoff.wait().await;
-            }
+            do_syncing(
+                "from",
+                cloned_args.remote,
+                cloned_args.local,
+                &cloned_args.filter_from,
+                receiver,
+            )
+            .await;
         });
     }
 
