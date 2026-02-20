@@ -1,4 +1,4 @@
-use std::{convert::Infallible, process::Stdio, time::Duration};
+use std::{process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, anyhow};
 use syncbeaver::watcher::WatchEvent;
@@ -7,6 +7,8 @@ use tokio::{io::AsyncWriteExt, pin, process::Command, select, sync::mpsc::Receiv
 use crate::Backoff;
 
 const QUIESCENCE: Duration = Duration::from_millis(100);
+// Number of failures until the [`Syncer`] state (paths to sync) is reset.
+const RESET_AFTER: u64 = 2;
 
 pub(crate) struct Syncer {
     direction: &'static str,
@@ -76,20 +78,19 @@ impl Syncer {
         }
     }
 
-    async fn sync_loop(&mut self) -> Result<Infallible> {
-        loop {
-            if let Some(paths) = self.paths.as_deref()
-                && paths.is_empty()
-                && let Err(e) = self.receive_paths().await
-            {
-                self.paths = None;
-                return Err(e);
-            }
-
-            eprintln!("starting “{}” rsync", self.direction);
-            self.sync().await?;
-            eprintln!("“{}” rsync finished", self.direction);
+    async fn watch_and_sync(&mut self) -> Result<()> {
+        if let Some(paths) = self.paths.as_deref()
+            && paths.is_empty()
+            && let Err(e) = self.receive_paths().await
+        {
+            self.paths = None;
+            return Err(e);
         }
+
+        eprintln!("starting “{}” rsync", self.direction);
+        self.sync().await?;
+        eprintln!("“{}” rsync finished", self.direction);
+        Ok(())
     }
 
     async fn receive_paths(&mut self) -> Result<()> {
@@ -125,6 +126,10 @@ impl Syncer {
 
         Ok(())
     }
+
+    fn reset(&mut self) {
+        self.paths = None;
+    }
 }
 
 pub(crate) async fn do_syncing(
@@ -136,10 +141,21 @@ pub(crate) async fn do_syncing(
 ) -> ! {
     let mut syncer = Syncer::new(direction, src, dest, filters, receiver);
 
+    let mut failures_in_a_row: u64 = 0;
     let mut backoff = Backoff::new();
     loop {
-        let Err(error) = syncer.sync_loop().await;
-        eprintln!("syncing {} remote failed: {:#}", direction, error);
-        backoff.wait().await;
+        match syncer.watch_and_sync().await {
+            Ok(()) => {
+                failures_in_a_row = 0;
+            }
+            Err(error) => {
+                eprintln!("syncing {} remote failed: {:#}", direction, error);
+                failures_in_a_row += 1;
+                if failures_in_a_row >= RESET_AFTER {
+                    syncer.reset();
+                }
+                backoff.wait().await;
+            }
+        }
     }
 }
