@@ -6,6 +6,7 @@ use std::{
 
 use anyhow::{Context, Error, Result};
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::Sender;
 use tokio_stream::StreamExt;
 
@@ -107,9 +108,15 @@ impl<'c> Watcher<'c> {
 
             // TODO: Delete descriptors when deleted or moved (?).
 
+            let path = path.to_str().with_context(|| {
+                format!(
+                    "watcher encountered non-unicode path '{}'",
+                    path.to_string_lossy()
+                )
+            })?;
             // If the receiver shut down for good; so we should exit too.
             sender
-                .send(path.to_owned().into())
+                .send(WatchEvent::Path(path.to_owned()))
                 .await
                 .context("receiver has been closed")?;
         }
@@ -127,13 +134,8 @@ pub async fn do_watching(root: &Path, filters: &FilterChain, sender: &Sender<Wat
     }
 }
 
+#[derive(Serialize, Deserialize, Debug)]
 pub enum WatchEvent {
-    Path(PathBuf),
+    Path(String),
     Discontinuity,
-}
-
-impl From<PathBuf> for WatchEvent {
-    fn from(path: PathBuf) -> Self {
-        WatchEvent::Path(path)
-    }
 }

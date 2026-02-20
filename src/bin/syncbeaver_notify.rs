@@ -1,38 +1,45 @@
-use std::{path::Path, process::ExitCode};
+use std::{io::IsTerminal, path::Path, process::ExitCode};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use syncbeaver::{
+    driver::{self, Accumulator, PROTOCOL_VERSION},
     filter::FilterChain,
     watcher::{WatchEvent, do_watching},
 };
 use tokio::{
-    io::{AsyncWriteExt, stdout},
+    io::{AsyncWriteExt, stdin, stdout},
     spawn,
     sync::mpsc::Receiver,
 };
 
 /// SyncBeaver inotify utility
 ///
-/// This is an internal helper utility for SyncBeaver that recursively watches a directory for changes.
+/// This is an internal helper utility for SyncBeaver that recursively watches a directory for
+/// changes.
 /// It is intended to be spawned on the remote host via SSH by SyncBeaver itself.
 /// It outputs file change events to stdout in a binary format understood by SyncBeaver.
+/// This utility cannot be used interactively
 #[derive(Parser, Debug)]
 #[command(version, about)]
-struct Args {
-    /// Directory to watch
-    dir: String,
-    // Filter rules to exclude directories from watching
-    filters: Vec<String>,
-}
+struct Args {}
 
+// We return ExitCode here so we can control error formatting our self.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let args = Args::parse();
+    Args::parse();
+
+    let args = match read_args().await {
+        Ok(a) => a,
+        Err(error) => {
+            eprintln!("failed to exchange arguments: {:#}", error);
+            return ExitCode::FAILURE;
+        }
+    };
     let filters = match FilterChain::new(&args.filters) {
         Ok(filters) => filters,
         Err(error) => {
-            eprintln!("{:?}", error);
+            eprintln!("{:#}", error);
             return ExitCode::FAILURE;
         }
     };
@@ -41,49 +48,47 @@ async fn main() -> ExitCode {
 
     let watcher = spawn(async move {
         let error = do_watching(Path::new(&args.dir), &filters, &sender).await;
-        eprintln!("inotify watching failed: {:?}", error);
+        eprintln!("inotify watching failed: {:#}", error);
         // Dropping the sender will close the channel and thus terminate the receiver loop and the
         // whole process.
     });
 
     if let Err(error) = output_loop(receiver).await {
-        eprintln!("output loop failed: {:?}", error);
+        eprintln!("output loop failed: {:#}", error);
     }
 
     if let Err(error) = watcher.await {
-        eprintln!("watcher task failed: {}", error);
+        eprintln!("watcher task failed: {:#}", error);
     }
 
     // We currently do not have any way of gracefully terminating.
     ExitCode::FAILURE
 }
 
-async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
-    const WRITING_FAILED: &str = "writing to stdout failed";
+async fn read_args() -> Result<driver::Args> {
+    // Only std’s stdout implements IsTerminal.
+    if std::io::stdout().is_terminal() {
+        bail!("refusing to write to terminal; this program is not meant for interactive use");
+    }
 
     let mut out = stdout();
-    while let Some(event) = receiver.recv().await {
-        match event {
-            WatchEvent::Path(path) => {
-                out.write_all(b"1").await.context(WRITING_FAILED)?;
-                out.write_all(
-                    path.to_str()
-                        .with_context(|| {
-                            format!(
-                                "cannot handle non-unicode path “{}”",
-                                path.to_string_lossy()
-                            )
-                        })?
-                        .as_bytes(),
-                )
-                .await
-                .context(WRITING_FAILED)?
-            }
-            WatchEvent::Discontinuity => out.write_all(b"2").await.context(WRITING_FAILED)?,
-        }
+    out.write_all(&PROTOCOL_VERSION.to_le_bytes())
+        .await
+        .context(WRITING_FAILED)?;
+    out.flush().await.context(WRITING_FAILED)?;
 
-        out.write_all(&[0]).await.context(WRITING_FAILED)?;
+    let mut acc = Accumulator::new(stdin());
+    acc.next().await
+}
+
+async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
+    let mut out = stdout();
+    while let Some(event) = receiver.recv().await {
+        let event = postcard::to_stdvec(&event).context("event serialization failed")?;
+        out.write_all(&event).await.context(WRITING_FAILED)?;
         out.flush().await.context(WRITING_FAILED)?;
     }
     Ok(())
 }
+
+const WRITING_FAILED: &str = "writing to stdout failed";

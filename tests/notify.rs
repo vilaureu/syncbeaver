@@ -2,58 +2,67 @@ mod common;
 
 use std::{fs, process::Stdio};
 
-use tempfile::tempdir;
-use tokio::{
-    io::AsyncReadExt,
-    pin,
-    process::{ChildStdout, Command},
-    select,
-    time::sleep,
+use syncbeaver::{
+    driver::{Accumulator, Args, bootstrap_communication},
+    watcher::WatchEvent,
 };
+use tempfile::tempdir;
+use tokio::{io::AsyncRead, pin, process::Command, select, time::sleep};
 
-use crate::common::{WAIT_DURATION, wait};
+use crate::common::WAIT_DURATION;
 
 #[tokio::test]
 async fn test() {
     let dir = tempdir().unwrap();
-    let mut dir_arg = dir.path().as_os_str().to_os_string();
-    dir_arg.push("/");
+    let mut dir_arg = dir.path().to_str().unwrap().to_owned();
+    dir_arg.push('/');
+    let args = Args {
+        dir: dir_arg,
+        filters: Default::default(),
+    };
+
     let mut child = Command::new(env!("CARGO_BIN_EXE_syncbeaver_notify"))
-        .arg(dir_arg)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut stdout = child.stdout.take().unwrap();
-    wait();
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut acc = bootstrap_communication(&args, stdout, stdin).await.unwrap();
+
+    let event = acc.next::<WatchEvent>().await.unwrap();
+    assert!(matches!(event, WatchEvent::Discontinuity));
 
     fs::write(dir.path().join("a"), "").unwrap();
     fs::create_dir(dir.path().join("b")).unwrap();
-    expect_output(&mut stdout, vec!["2", "1a", "1b"]).await;
+    expect_output(&mut acc, vec!["a", "b"]).await;
 
     fs::write(dir.path().join("b/c"), "").unwrap();
-    expect_output(&mut stdout, vec!["1b/c"]).await;
+    expect_output(&mut acc, vec!["b/c"]).await;
 
     drop(child);
 }
 
-async fn expect_output(stdout: &mut ChildStdout, mut expected: Vec<&str>) {
+async fn expect_output<R>(acc: &mut Accumulator<R>, mut expected: Vec<&str>)
+where
+    R: AsyncRead + Unpin,
+{
     let mut output = Vec::new();
     let timer = sleep(WAIT_DURATION);
     pin!(timer);
     loop {
-        let read_future = stdout.read_buf(&mut output);
-        let result = select! {
+        let read_future = acc.next::<WatchEvent>();
+        let event = select! {
             r = read_future => r,
             _ = &mut timer => break,
+        }
+        .unwrap();
+        let WatchEvent::Path(path) = event else {
+            panic!();
         };
-        assert_ne!(0, result.unwrap(), "unexpected EOF");
+        output.push(path);
     }
-    assert_eq!(output.pop(), Some(0));
-    let mut output: Vec<_> = output
-        .split(|&b| b == 0)
-        .map(|p| str::from_utf8(p).unwrap().to_string())
-        .collect();
     output.sort_unstable();
     expected.sort_unstable();
     assert_eq!(expected, output);

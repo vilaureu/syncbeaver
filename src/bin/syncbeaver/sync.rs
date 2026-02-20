@@ -114,13 +114,7 @@ impl Syncer {
                 }
                 WatchEvent::Path(path) => path,
             };
-            paths.extend_from_slice(
-                path.to_str()
-                    .with_context(|| {
-                        format!("cannot sync non-unicode path '{}'", path.to_string_lossy())
-                    })?
-                    .as_bytes(),
-            );
+            paths.extend_from_slice(path.as_bytes());
             paths.push(0);
         }
 
