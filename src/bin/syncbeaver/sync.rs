@@ -79,6 +79,7 @@ impl Syncer {
     }
 
     async fn watch_and_sync(&mut self) -> Result<()> {
+        // TODO: Receive paths even when paths are not empty (but then do only wait one QUIESCENCE).
         if let Some(paths) = self.paths.as_deref()
             && paths.is_empty()
             && let Err(e) = self.receive_paths().await
@@ -114,6 +115,7 @@ impl Syncer {
                 }
                 WatchEvent::Path(path) => path,
             };
+            // TODO: Do not sync sub-paths of already-synced paths.
             paths.extend_from_slice(path.as_bytes());
             paths.push(0);
         }
