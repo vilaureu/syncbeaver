@@ -15,6 +15,10 @@ pub struct Args {
     pub filters: Vec<String>,
 }
 
+/// Bootstrap the communication with _syncbeaver\_notify_
+///
+/// Validate the protocol version, send the arguments, and return an accumulator to receive events
+/// from the notify process.
 pub async fn bootstrap_communication<R, W>(
     args: &Args,
     mut reader: R,
@@ -47,6 +51,7 @@ where
     Ok(Accumulator::new(reader))
 }
 
+/// Accumulate bytes read from the notify process
 #[derive(Default)]
 pub struct Accumulator<R> {
     reader: R,
@@ -66,6 +71,9 @@ where
         }
     }
 
+    /// Read the next value of type `T` from the accumulated bytes
+    ///
+    /// Reads more bytes from the reader if necessary.
     pub async fn next<T>(&mut self) -> Result<T>
     where
         T: for<'de> Deserialize<'de>,

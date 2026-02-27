@@ -1,3 +1,5 @@
+//! Syncing logic: receive paths to sync from the watcher, run rsync, and handle errors.
+
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, anyhow};
@@ -7,7 +9,7 @@ use tokio::{io::AsyncWriteExt, process::Command, select, sync::mpsc::Receiver, t
 use crate::Backoff;
 
 const QUIESCENCE: Duration = Duration::from_millis(100);
-// Number of failures until the [`Syncer`] state (paths to sync) is reset.
+/// Number of failures until the [`Syncer`] state (paths to sync) is reset.
 const RESET_AFTER: u64 = 2;
 
 pub(crate) struct Syncer {
@@ -16,6 +18,9 @@ pub(crate) struct Syncer {
     dest: String,
     args: Vec<String>,
     receiver: Receiver<WatchEvent>,
+    /// Paths to sync in the next rsync invocation.
+    ///
+    /// If [`None`], the next sync will be a full sync.
     paths: Option<Vec<Box<Path>>>,
 }
 
@@ -40,6 +45,7 @@ impl Syncer {
         }
     }
 
+    /// Run rsync with the current paths to sync.
     async fn sync(&mut self) -> Result<()> {
         let mut cmd = Command::new("rsync");
         if self.paths.is_some() {
@@ -84,12 +90,13 @@ impl Syncer {
         }
     }
 
+    /// Run the watching and syncing logic: receive paths to sync, run rsync, and handle errors.
     async fn watch_and_sync(&mut self) -> Result<()> {
         // TODO: Receive paths even when paths are not empty (but then do only wait one QUIESCENCE).
         if self.paths.is_some()
             && let Err(e) = self.receive_paths().await
         {
-            self.paths = None;
+            self.reset();
             return Err(e);
         }
 
@@ -99,6 +106,7 @@ impl Syncer {
         Ok(())
     }
 
+    /// Receive paths to sync from the watcher until a quiescence is observed.
     async fn receive_paths(&mut self) -> Result<()> {
         let paths = self
             .paths
@@ -118,7 +126,7 @@ impl Syncer {
 
             let path = match event {
                 WatchEvent::Discontinuity => {
-                    self.paths = None;
+                    self.reset();
                     break;
                 }
                 WatchEvent::Path(ref bytes) => Path::new(OsStr::from_bytes(bytes)),

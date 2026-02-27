@@ -6,27 +6,30 @@ changes in a timely manner.
 ## Features
 
 - Recursive filesystem watching and incremental syncing.
-- Supports one-way sync “to” remote, “from” remote, or both directions.
+- Supports one-way sync “to” remote, “from” remote, or “both” directions.
 - Small helper binary intended to be spawned remotely over SSH to stream filesystem events for the
   “from” direction.
 
 ## Requirements
 
 - Linux
-- Rust toolchain (cargo)
-- rsync
-- xargs
+- Rust toolchain (_cargo_)
+- _rsync_
 - You need to make the `syncbeaver_notify` binary available in the _PATH_ of the remote host.
 
 ## Quick start
 
-Build:
+Build and install:
 
 ```bash
-cargo build --release
+cargo install --path .
 ```
 
-Now copy the `syncbeaver_notify` binary to the remote host and make it available on the _PATH_.
+Remember to add cargo’s _bin_ directory to your _PATH_.
+Repeat the process on the remote host to make the `syncbeaver_notify` binary available on its
+_PATH_.
+
+Alternatively, you can use the _Nix_ _flake_ of this repository to install SyncBeaver.
 
 ## Binaries
 
@@ -35,9 +38,16 @@ Now copy the `syncbeaver_notify` binary to the remote host and make it available
 
 ## Example
 
-- Run bidirectional sync:
+- Run sync “to” remote:
 ```bash
-syncbeaver both /path/to/local/ remotehost:/path/to/remote/
+syncbeaver to /path/to/local/ remotehost:/path/to/remote/
+```
+
+- Run bidirectional sync:
+  **You need to use rsync-style filters to avoid paths synced in both directions.**
+```bash
+syncbeaver both -t="- /back/***" -f="+ /back/***" -f="- *" \
+  /path/to/local/ remotehost:/path/to/remote/
 ```
 
 ## License

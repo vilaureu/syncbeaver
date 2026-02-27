@@ -1,3 +1,5 @@
+//! Filter rules for excluding paths from watching
+
 use std::{
     fmt::{self, Display},
     path::Path,
@@ -6,6 +8,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 
+/// A chain of filter rules
 pub struct FilterChain {
     filters: Vec<Filter>,
 }
@@ -27,6 +30,11 @@ impl FilterChain {
         Ok(Self { filters })
     }
 
+    /// Check if the given path is excluded by the filter rules
+    ///
+    /// The rules are applied in order and the first matching rule determines whether a path is
+    /// included or excluded.
+    /// If no rule matches, the path is included.
     pub fn excludes(&self, path: &Path) -> bool {
         let Some(path) = path.to_str() else {
             eprintln!(
@@ -78,6 +86,9 @@ impl Display for Filter {
     }
 }
 
+/// Compile a filter rule into a regular expression
+///
+/// The filter rule syntax is a subset of _rsync_’s filter rules.
 fn compile_filter_rule(mut rule: &str) -> Result<Regex> {
     let mut re = String::new();
     if rule.starts_with('/') {

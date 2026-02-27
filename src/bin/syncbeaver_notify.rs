@@ -65,6 +65,7 @@ async fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Read arguments from stdin and validate them
 async fn read_args() -> Result<driver::Args> {
     // Only std’s stdout implements IsTerminal.
     if std::io::stdout().is_terminal() {
@@ -81,6 +82,7 @@ async fn read_args() -> Result<driver::Args> {
     acc.next().await
 }
 
+/// Output events received from the watcher to stdout
 async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
     let mut out = stdout();
     while let Some(event) = receiver.recv().await {

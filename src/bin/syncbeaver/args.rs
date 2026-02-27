@@ -1,3 +1,5 @@
+//! Command line argument parsing for SyncBeaver
+
 use clap::{
     Parser, ValueEnum,
     builder::{StringValueParser, TypedValueParser},

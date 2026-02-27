@@ -1,3 +1,5 @@
+//! Watch for file system changes using _inotify_
+
 use std::{
     collections::HashMap,
     convert::Infallible,
@@ -36,6 +38,7 @@ impl<'c> Watcher<'c> {
         Ok(this)
     }
 
+    /// Add a watch for the given path and all its subdirectories
     fn add(&mut self, path: &Path) -> Result<()> {
         if self.filters.excludes(path) {
             return Ok(());
@@ -93,6 +96,7 @@ impl<'c> Watcher<'c> {
         Ok(())
     }
 
+    /// Run the watching loop and forward events to the given sender
     async fn do_watching(&mut self, sender: &Sender<WatchEvent>) -> Result<Infallible> {
         // Initiate synchronization after we set up all watches.
         sender

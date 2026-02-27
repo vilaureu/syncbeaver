@@ -84,6 +84,7 @@ async fn main() -> Result<Infallible> {
     }
 }
 
+/// Helper for waiting when something fails with a backoff strategy
 struct Backoff {
     current: Duration,
     last: Option<Instant>,

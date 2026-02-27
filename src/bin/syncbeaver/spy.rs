@@ -5,6 +5,9 @@ use syncbeaver::driver::{Args, bootstrap_communication};
 use syncbeaver::watcher::WatchEvent;
 use tokio::{process::Command, sync::mpsc::Sender};
 
+/// Spy on a remote directory by running `syncbeaver_notify` on the remote host
+///
+/// The received events are forwarded to the given sender.
 pub(crate) async fn do_spy(
     path: &str,
     filters: &[String],
