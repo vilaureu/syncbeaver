@@ -28,7 +28,7 @@ impl<'c> Watcher<'c> {
             root: root.to_owned(),
             filters,
             stream: Inotify::init()
-                .and_then(|inotify| inotify.into_event_stream(vec![0; 8192].into_boxed_slice()))
+                .and_then(|inotify| inotify.into_event_stream(vec![0; 8192].into()))
                 .context("failed to initialize inotify")?,
             descriptors: Default::default(),
         };
@@ -67,8 +67,7 @@ impl<'c> Watcher<'c> {
 
         // Ignore overwritten entries in the descriptor map.
         // This happens if a watched directory (or any parent) is renamed.
-        self.descriptors
-            .insert(descriptor, path.to_path_buf().into_boxed_path());
+        self.descriptors.insert(descriptor, path.into());
 
         let read_err = || format!("failed to read directory “{}”", full_path.to_string_lossy());
         let read_dir = full_path.read_dir();

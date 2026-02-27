@@ -1,4 +1,4 @@
-use std::{process::Stdio, time::Duration};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, anyhow};
 use syncbeaver::watcher::WatchEvent;
@@ -16,7 +16,7 @@ pub(crate) struct Syncer {
     dest: String,
     args: Vec<String>,
     receiver: Receiver<WatchEvent>,
-    paths: Option<Vec<u8>>,
+    paths: Option<Vec<Box<Path>>>,
 }
 
 impl Syncer {
@@ -63,10 +63,16 @@ impl Syncer {
         if let Some(paths) = self.paths.as_deref()
             && let Some(mut stdin) = child.stdin.take()
         {
-            stdin
-                .write_all(paths)
-                .await
-                .context("failed to write to rsync stdin")?;
+            for path in paths {
+                stdin
+                    .write_all(path.as_os_str().as_bytes())
+                    .await
+                    .context("failed to write to rsync stdin")?;
+                stdin
+                    .write_all(&[0])
+                    .await
+                    .context("failed to write null terminator to rsync stdin")?;
+            }
         }
         let status = child.wait().await.context("failed to wait for rsync")?;
 
@@ -113,11 +119,16 @@ impl Syncer {
                     self.paths = None;
                     break;
                 }
-                WatchEvent::Path(path) => path,
+                WatchEvent::Path(ref bytes) => Path::new(OsStr::from_bytes(bytes)),
             };
-            // TODO: Do not sync sub-paths of already-synced paths.
-            paths.extend_from_slice(&path);
-            paths.push(0);
+
+            // Remove sub-paths: if new path is a prefix of existing paths, remove them.
+            // If an existing path is a prefix of the new path, skip adding.
+            // Rsync already syncs sub-paths when syncing a parent directory.
+            if !paths.iter().any(|p| path.starts_with(p)) {
+                paths.retain(|p| !p.starts_with(path));
+                paths.push(path.into());
+            }
         }
 
         Ok(())
