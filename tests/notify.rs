@@ -44,7 +44,7 @@ async fn test() {
     drop(child);
 }
 
-async fn expect_output<R>(acc: &mut Accumulator<R>, mut expected: Vec<&str>)
+async fn expect_output<R>(acc: &mut Accumulator<R>, expected: Vec<&str>)
 where
     R: AsyncRead + Unpin,
 {
@@ -64,6 +64,7 @@ where
         output.push(path);
     }
     output.sort_unstable();
-    expected.sort_unstable();
-    assert_eq!(expected, output);
+    let mut expected_bytes: Vec<Vec<u8>> = expected.iter().map(|s| s.as_bytes().to_vec()).collect();
+    expected_bytes.sort_unstable();
+    assert_eq!(expected_bytes, output);
 }

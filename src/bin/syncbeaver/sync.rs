@@ -116,7 +116,7 @@ impl Syncer {
                 WatchEvent::Path(path) => path,
             };
             // TODO: Do not sync sub-paths of already-synced paths.
-            paths.extend_from_slice(path.as_bytes());
+            paths.extend_from_slice(&path);
             paths.push(0);
         }
 

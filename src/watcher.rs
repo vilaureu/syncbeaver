@@ -1,7 +1,9 @@
 use std::{
     collections::HashMap,
     convert::Infallible,
+    ffi::OsString,
     io::ErrorKind,
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
 
@@ -115,8 +117,8 @@ impl<'c> Watcher<'c> {
                 .get(&event.wd)
                 .context("inotify event with unknown descriptor")?;
             let path = match event.name {
-                Some(name) => parent.join(name).into_boxed_path(),
-                None => parent.clone(),
+                Some(name) => parent.join(name),
+                None => parent.clone().into(),
             };
 
             if event.mask.intersects(EventMask::IGNORED) {
@@ -161,15 +163,11 @@ impl<'c> Watcher<'c> {
                 continue;
             }
 
-            let path = path.to_str().with_context(|| {
-                format!(
-                    "watcher encountered non-unicode path '{}'",
-                    path.to_string_lossy()
-                )
-            })?;
+            // Convert path to bytes using OsStr methods
+            let path_bytes = OsString::from(path).into_vec();
             // If the receiver shut down for good; so we should exit too.
             sender
-                .send(WatchEvent::Path(path.to_owned()))
+                .send(WatchEvent::Path(path_bytes))
                 .await
                 .context("receiver has been closed")?;
         }
@@ -189,7 +187,7 @@ pub async fn do_watching(root: &Path, filters: &FilterChain, sender: &Sender<Wat
 
 #[derive(Serialize, Deserialize, Debug)]
 pub enum WatchEvent {
-    Path(String),
+    Path(Vec<u8>),
     Discontinuity,
 }
 
