@@ -41,6 +41,12 @@ async fn test() {
     fs::write(dir.path().join("b/c"), "").unwrap();
     expect_output(&mut acc, vec!["b/c"]).await;
 
+    fs::rename(dir.path().join("b"), dir.path().join("d")).unwrap();
+    expect_output(&mut acc, vec!["b", "d"]).await;
+
+    fs::rename(dir.path().join("d/c"), dir.path().join("d/e")).unwrap();
+    expect_output(&mut acc, vec!["d/c", "d/e"]).await;
+
     drop(child);
 }
 
