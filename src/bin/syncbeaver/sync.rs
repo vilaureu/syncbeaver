@@ -2,7 +2,7 @@ use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Stdio, time:
 
 use anyhow::{Context, Result, anyhow};
 use syncbeaver::watcher::WatchEvent;
-use tokio::{io::AsyncWriteExt, pin, process::Command, select, sync::mpsc::Receiver, time::sleep};
+use tokio::{io::AsyncWriteExt, process::Command, select, sync::mpsc::Receiver, time::sleep};
 
 use crate::Backoff;
 
@@ -86,8 +86,7 @@ impl Syncer {
 
     async fn watch_and_sync(&mut self) -> Result<()> {
         // TODO: Receive paths even when paths are not empty (but then do only wait one QUIESCENCE).
-        if let Some(paths) = self.paths.as_deref()
-            && paths.is_empty()
+        if self.paths.is_some()
             && let Err(e) = self.receive_paths().await
         {
             self.paths = None;
@@ -105,14 +104,17 @@ impl Syncer {
             .paths
             .as_mut()
             .expect("receive_paths called when full sync has been scheduled");
-        let timer = sleep(Duration::MAX);
-        pin!(timer);
         loop {
+            let duration = if paths.is_empty() {
+                Duration::MAX
+            } else {
+                QUIESCENCE
+            };
+            let timer = sleep(duration);
             let event = select! {
                 e = self.receiver.recv() => e.context("sender is gone")?,
-                _ = &mut timer => break,
+                _ = timer => break,
             };
-            timer.set(sleep(QUIESCENCE));
 
             let path = match event {
                 WatchEvent::Discontinuity => {
