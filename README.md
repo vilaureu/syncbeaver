@@ -3,6 +3,9 @@
 Lightweight file synchronizer that watches a directory (local and/or remote) and synchronizes
 changes in a timely manner.
 
+**Warning**: This project is in early development and may be unstable. Use with caution.
+Specifically, **files may be deleted without confirmation** if the filters are not set up correctly.
+
 ## Features
 
 - Recursive filesystem watching and incremental syncing.
