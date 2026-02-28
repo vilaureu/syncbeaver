@@ -44,11 +44,6 @@ impl FilterChain {
             return false;
         };
 
-        if path.is_empty() {
-            // rsync always includes the root directory.
-            return false;
-        }
-
         for filter in &self.filters {
             if filter.rule.is_match(path) {
                 return !filter.include;

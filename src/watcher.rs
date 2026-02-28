@@ -40,10 +40,6 @@ impl<'c> Watcher<'c> {
 
     /// Add a watch for the given path and all its subdirectories
     fn add(&mut self, path: &Path) -> Result<()> {
-        if self.filters.excludes(path) {
-            return Ok(());
-        }
-
         let full_path = self.root.join(path);
         let descriptor = self.stream.watches().add(
             &full_path,
@@ -79,7 +75,9 @@ impl<'c> Watcher<'c> {
         }
         for child in read_dir.with_context(read_err)? {
             let child = child.with_context(read_err)?;
+            let child_path = path.join(child.file_name());
             let file_type = child.file_type();
+
             if !is_non_exists(&file_type)
                 && file_type
                     .with_context(|| {
@@ -89,8 +87,9 @@ impl<'c> Watcher<'c> {
                         )
                     })?
                     .is_dir()
+                && !self.filters.excludes(&child_path)
             {
-                self.add(&path.join(child.file_name()))?;
+                self.add(&child_path)?;
             }
         }
         Ok(())
@@ -145,6 +144,9 @@ impl<'c> Watcher<'c> {
                 }
             }
 
+            if self.filters.excludes(&path) {
+                continue;
+            }
             if event
                 .mask
                 .intersects(EventMask::MOVED_TO | EventMask::CREATE)
@@ -191,6 +193,7 @@ pub async fn do_watching(root: &Path, filters: &FilterChain, sender: &Sender<Wat
 #[derive(Serialize, Deserialize, Debug)]
 pub enum WatchEvent {
     Path(Vec<u8>),
+    /// Indicates a discontinuity in the event stream, i.e., that some events might have been lost.
     Discontinuity,
 }
 

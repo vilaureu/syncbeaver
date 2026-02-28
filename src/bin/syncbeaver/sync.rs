@@ -92,7 +92,6 @@ impl Syncer {
 
     /// Run the watching and syncing logic: receive paths to sync, run rsync, and handle errors.
     async fn watch_and_sync(&mut self) -> Result<()> {
-        // TODO: Receive paths even when paths are not empty (but then do only wait one QUIESCENCE).
         if self.paths.is_some()
             && let Err(e) = self.receive_paths().await
         {

@@ -6,19 +6,62 @@ use syncbeaver::{
     driver::{Accumulator, Args, bootstrap_communication},
     watcher::WatchEvent,
 };
-use tempfile::tempdir;
-use tokio::{io::AsyncRead, pin, process::Command, select, time::sleep};
+use tempfile::{TempDir, tempdir};
+use tokio::{
+    io::AsyncRead,
+    pin,
+    process::{Child, Command},
+    select,
+    time::sleep,
+};
 
 use crate::common::WAIT_DURATION;
 
 #[tokio::test]
-async fn test() {
+async fn simple() {
+    let (dir, child, mut acc) = setup(&[]).await;
+    let root = dir.path();
+
+    fs::write(root.join("a"), "").unwrap();
+    fs::create_dir(root.join("b")).unwrap();
+    expect_output(&mut acc, vec!["a", "b"]).await;
+
+    fs::write(root.join("b/c"), "").unwrap();
+    expect_output(&mut acc, vec!["b/c"]).await;
+
+    fs::rename(root.join("b"), root.join("d")).unwrap();
+    expect_output(&mut acc, vec!["b", "d"]).await;
+
+    fs::rename(root.join("d/c"), root.join("d/e")).unwrap();
+    expect_output(&mut acc, vec!["d/c", "d/e"]).await;
+
+    drop(child);
+}
+
+#[tokio::test]
+async fn filtered() {
+    let (dir, child, mut acc) = setup(&["- /ignore"]).await;
+    let root = dir.path();
+
+    fs::create_dir(root.join("ignore")).unwrap();
+    fs::write(root.join("ignore/file"), "").unwrap();
+    fs::write(root.join("tracked"), "").unwrap();
+
+    expect_output(&mut acc, vec!["tracked"]).await;
+
+    fs::rename(root.join("ignore/file"), root.join("file")).unwrap();
+    expect_output(&mut acc, vec!["file"]).await;
+
+    drop(child);
+}
+
+async fn setup(filters: &[&str]) -> (TempDir, Child, Accumulator<impl AsyncRead + Unpin>) {
     let dir = tempdir().unwrap();
     let mut dir_arg = dir.path().to_str().unwrap().to_owned();
     dir_arg.push('/');
     let args = Args {
         dir: dir_arg,
-        filters: Default::default(),
+        filters: filters.iter().map(|s| s.to_string()).collect(),
     };
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_syncbeaver_notify"))
@@ -34,23 +77,10 @@ async fn test() {
     let event = acc.next::<WatchEvent>().await.unwrap();
     assert!(matches!(event, WatchEvent::Discontinuity));
 
-    fs::write(dir.path().join("a"), "").unwrap();
-    fs::create_dir(dir.path().join("b")).unwrap();
-    expect_output(&mut acc, vec!["a", "b"]).await;
-
-    fs::write(dir.path().join("b/c"), "").unwrap();
-    expect_output(&mut acc, vec!["b/c"]).await;
-
-    fs::rename(dir.path().join("b"), dir.path().join("d")).unwrap();
-    expect_output(&mut acc, vec!["b", "d"]).await;
-
-    fs::rename(dir.path().join("d/c"), dir.path().join("d/e")).unwrap();
-    expect_output(&mut acc, vec!["d/c", "d/e"]).await;
-
-    drop(child);
+    (dir, child, acc)
 }
 
-async fn expect_output<R>(acc: &mut Accumulator<R>, expected: Vec<&str>)
+async fn expect_output<R>(acc: &mut Accumulator<R>, mut expected: Vec<&str>)
 where
     R: AsyncRead + Unpin,
 {
@@ -67,10 +97,9 @@ where
         let WatchEvent::Path(path) = event else {
             panic!();
         };
-        output.push(path);
+        output.push(String::from_utf8(path).unwrap());
     }
     output.sort_unstable();
-    let mut expected_bytes: Vec<Vec<u8>> = expected.iter().map(|s| s.as_bytes().to_vec()).collect();
-    expected_bytes.sort_unstable();
-    assert_eq!(expected_bytes, output);
+    expected.sort_unstable();
+    assert_eq!(expected, output);
 }
