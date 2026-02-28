@@ -1,4 +1,4 @@
-use std::{io::IsTerminal, path::Path, process::ExitCode};
+use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode};
 
 use anyhow::{Context, Error, Result, bail};
 use clap::Parser;
@@ -56,7 +56,11 @@ async fn main() -> ExitCode {
 
     while let Some(result) = join_set.join_next().await {
         if let Err(error) = result.map_err(Error::from).and_then(|i| i) {
-            eprintln!("{:#}", error);
+            if still_listening() {
+                // When the listener closed its pipe end, fail silently to avoid spamming EPIPE
+                // errors.
+                eprintln!("{:#}", error);
+            }
             join_set.shutdown().await;
         }
     }
@@ -94,3 +98,21 @@ async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
 }
 
 const WRITING_FAILED: &str = "writing to stdout failed";
+
+/// Check if STDOUT is still writable
+///
+/// This is used to detect if the listener has closed its end of the pipe.
+fn still_listening() -> bool {
+    let mut fd = libc::pollfd {
+        fd: stdout().as_raw_fd(),
+        events: 0,
+        revents: 0,
+    };
+    if unsafe { libc::poll(&mut fd, 1, 0) } == -1 {
+        // Ignore poll errors, assume STDOUT is still listened to.
+        eprintln!("poll failed: {}", std::io::Error::last_os_error());
+        true
+    } else {
+        fd.revents == 0
+    }
+}
