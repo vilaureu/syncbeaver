@@ -2,7 +2,7 @@ mod args;
 mod spy;
 mod sync;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use clap::Parser;
 use std::{
     convert::Infallible,
@@ -33,9 +33,12 @@ async fn main() -> Result<Infallible> {
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
             loop {
-                let error = do_watching(Path::new(&cloned_args.local), &filters_to, &sender).await;
-                eprintln!("local inotify watching failed: {:#}", error);
-                backoff.wait().await;
+                if let Err(error) =
+                    do_watching(Path::new(&cloned_args.local), &filters_to, &sender).await
+                {
+                    eprintln!("local inotify watching failed: {:#}", error);
+                    backoff.wait().await;
+                }
             }
         });
 
@@ -79,9 +82,9 @@ async fn main() -> Result<Infallible> {
         });
     }
 
-    match join_set.join_next().await.unwrap() {
-        Err(e) => Err(anyhow!("some task failed: {:#}", e)),
-    }
+    let Err(error) = join_set.join_next().await.unwrap();
+    join_set.shutdown().await;
+    Err(error.into())
 }
 
 /// Helper for waiting when something fails with a backoff strategy

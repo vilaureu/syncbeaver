@@ -2,14 +2,13 @@
 
 use std::{
     collections::HashMap,
-    convert::Infallible,
     ffi::OsString,
     io::ErrorKind,
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Error, Result, bail};
+use anyhow::{Context, Result, bail};
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::Sender;
@@ -96,12 +95,11 @@ impl<'c> Watcher<'c> {
     }
 
     /// Run the watching loop and forward events to the given sender
-    async fn do_watching(&mut self, sender: &Sender<WatchEvent>) -> Result<Infallible> {
+    async fn do_watching(&mut self, sender: &Sender<WatchEvent>) -> Result<()> {
         // Initiate synchronization after we set up all watches.
-        sender
-            .send(WatchEvent::Discontinuity)
-            .await
-            .context("receiver has been closed")?;
+        if sender.send(WatchEvent::Discontinuity).await.is_err() {
+            return Ok(());
+        };
 
         loop {
             let event = self
@@ -171,23 +169,23 @@ impl<'c> Watcher<'c> {
             // Convert path to bytes using OsStr methods
             let path_bytes = OsString::from(path).into_vec();
             // If the receiver shut down for good; so we should exit too.
-            sender
-                .send(WatchEvent::Path(path_bytes))
-                .await
-                .context("receiver has been closed")?;
+            if sender.send(WatchEvent::Path(path_bytes)).await.is_err() {
+                return Ok(());
+            };
         }
     }
 }
 
-#[must_use]
-pub async fn do_watching(root: &Path, filters: &FilterChain, sender: &Sender<WatchEvent>) -> Error {
+pub async fn do_watching(
+    root: &Path,
+    filters: &FilterChain,
+    sender: &Sender<WatchEvent>,
+) -> Result<()> {
     let mut watcher = match Watcher::new(root, filters) {
         Ok(watcher) => watcher,
-        Err(e) => return e,
+        Err(e) => return Err(e),
     };
-    match watcher.do_watching(sender).await {
-        Err(e) => e,
-    }
+    watcher.do_watching(sender).await
 }
 
 #[derive(Serialize, Deserialize, Debug)]

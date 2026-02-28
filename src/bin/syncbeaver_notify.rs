@@ -1,6 +1,6 @@
 use std::{io::IsTerminal, path::Path, process::ExitCode};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use clap::Parser;
 use syncbeaver::{
     driver::{self, Accumulator, PROTOCOL_VERSION},
@@ -9,8 +9,8 @@ use syncbeaver::{
 };
 use tokio::{
     io::{AsyncWriteExt, stdin, stdout},
-    spawn,
     sync::mpsc::Receiver,
+    task::JoinSet,
 };
 
 /// SyncBeaver inotify utility
@@ -44,24 +44,24 @@ async fn main() -> ExitCode {
         }
     };
 
+    let mut join_set = JoinSet::new();
     let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
-    let watcher = spawn(async move {
-        let error = do_watching(Path::new(&args.dir), &filters, &sender).await;
-        eprintln!("inotify watching failed: {:#}", error);
-        // Dropping the sender will close the channel and thus terminate the receiver loop and the
-        // whole process.
+    join_set.spawn(async move {
+        do_watching(Path::new(&args.dir), &filters, &sender)
+            .await
+            .context("inotify watching failed")
     });
+    join_set.spawn(async move { output_loop(receiver).await.context("output loop failed") });
 
-    if let Err(error) = output_loop(receiver).await {
-        eprintln!("output loop failed: {:#}", error);
+    while let Some(result) = join_set.join_next().await {
+        if let Err(error) = result.map_err(Error::from).and_then(|i| i) {
+            eprintln!("{:#}", error);
+            join_set.shutdown().await;
+        }
     }
 
-    if let Err(error) = watcher.await {
-        eprintln!("watcher task failed: {:#}", error);
-    }
-
-    // We currently do not have any way of gracefully terminating.
+    // Any reason to terminate should result in an error code even due to a EPIPE.
     ExitCode::FAILURE
 }
 
