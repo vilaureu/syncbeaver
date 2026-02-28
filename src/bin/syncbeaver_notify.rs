@@ -1,4 +1,4 @@
-use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode};
+use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode, time::Duration};
 
 use anyhow::{Context, Error, Result, bail};
 use clap::Parser;
@@ -11,6 +11,7 @@ use tokio::{
     io::{AsyncWriteExt, stdin, stdout},
     sync::mpsc::Receiver,
     task::JoinSet,
+    time::sleep,
 };
 
 /// SyncBeaver inotify utility
@@ -53,6 +54,10 @@ async fn main() -> ExitCode {
             .context("inotify watching failed")
     });
     join_set.spawn(async move { output_loop(receiver).await.context("output loop failed") });
+    join_set.spawn(async move {
+        monitor_stdout().await;
+        bail!("listener on STDOUT has closed its pipe end");
+    });
 
     while let Some(result) = join_set.join_next().await {
         if let Err(error) = result.map_err(Error::from).and_then(|i| i) {
@@ -99,6 +104,14 @@ async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
 
 const WRITING_FAILED: &str = "writing to stdout failed";
 
+/// Returns when the listener on STDOUT has closed its end of the pipe
+async fn monitor_stdout() {
+    const MONITOR_INTERVAL: Duration = Duration::from_secs(1);
+    while still_listening() {
+        sleep(MONITOR_INTERVAL).await;
+    }
+}
+
 /// Check if STDOUT is still writable
 ///
 /// This is used to detect if the listener has closed its end of the pipe.
@@ -108,6 +121,7 @@ fn still_listening() -> bool {
         events: 0,
         revents: 0,
     };
+    // There does not seem to be a way to perform this check via the Tokio runtime.
     if unsafe { libc::poll(&mut fd, 1, 0) } == -1 {
         // Ignore poll errors, assume STDOUT is still listened to.
         eprintln!("poll failed: {}", std::io::Error::last_os_error());

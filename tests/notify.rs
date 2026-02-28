@@ -55,6 +55,16 @@ async fn filtered() {
     drop(child);
 }
 
+#[tokio::test]
+async fn epipe() {
+    let (dir, mut child, acc) = setup(&["- /ignore"]).await;
+
+    drop(acc);
+    // Wait for the child to exit, which should happen when we close our end of its STDOUT:
+    let _ = child.wait().await;
+    drop(dir);
+}
+
 async fn setup(filters: &[&str]) -> (TempDir, Child, Accumulator<impl AsyncRead + Unpin>) {
     let dir = tempdir().unwrap();
     let mut dir_arg = dir.path().to_str().unwrap().to_owned();
