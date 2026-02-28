@@ -1,4 +1,4 @@
-use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode, time::Duration};
+use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode};
 
 use anyhow::{Context, Error, Result, bail};
 use clap::Parser;
@@ -11,7 +11,6 @@ use tokio::{
     io::{AsyncWriteExt, stdin, stdout},
     sync::mpsc::Receiver,
     task::JoinSet,
-    time::sleep,
 };
 
 /// SyncBeaver inotify utility
@@ -54,14 +53,14 @@ async fn main() -> ExitCode {
             .context("inotify watching failed")
     });
     join_set.spawn(async move { output_loop(receiver).await.context("output loop failed") });
-    join_set.spawn(async move {
-        monitor_stdout().await;
+    join_set.spawn_blocking(|| {
+        monitor_stdout();
         bail!("listener on STDOUT has closed its pipe end");
     });
 
     while let Some(result) = join_set.join_next().await {
         if let Err(error) = result.map_err(Error::from).and_then(|i| i) {
-            if still_listening() {
+            if still_listening(false) {
                 // When the listener closed its pipe end, fail silently to avoid spamming EPIPE
                 // errors.
                 eprintln!("{:#}", error);
@@ -105,24 +104,25 @@ async fn output_loop(mut receiver: Receiver<WatchEvent>) -> Result<()> {
 const WRITING_FAILED: &str = "writing to stdout failed";
 
 /// Returns when the listener on STDOUT has closed its end of the pipe
-async fn monitor_stdout() {
-    const MONITOR_INTERVAL: Duration = Duration::from_secs(1);
-    while still_listening() {
-        sleep(MONITOR_INTERVAL).await;
-    }
+///
+/// This is a blocking function that should be run in a separate thread.
+fn monitor_stdout() {
+    assert!(!still_listening(true));
 }
 
 /// Check if STDOUT is still writable
 ///
 /// This is used to detect if the listener has closed its end of the pipe.
-fn still_listening() -> bool {
+fn still_listening(block: bool) -> bool {
     let mut fd = libc::pollfd {
         fd: stdout().as_raw_fd(),
         events: 0,
         revents: 0,
     };
+    let timeout = if block { -1 } else { 0 };
     // There does not seem to be a way to perform this check via the Tokio runtime.
-    if unsafe { libc::poll(&mut fd, 1, 0) } == -1 {
+    // AsyncFd has no interface to just wait for EPOLLERR.
+    if unsafe { libc::poll(&mut fd, 1, timeout) } == -1 {
         // Ignore poll errors, assume STDOUT is still listened to.
         eprintln!("poll failed: {}", std::io::Error::last_os_error());
         true
