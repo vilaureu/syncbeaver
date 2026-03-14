@@ -10,8 +10,38 @@ Specifically, **files may be deleted without confirmation** if the filters are n
 
 - Recursive filesystem watching and incremental syncing.
 - Supports one-way sync “to” remote, “from” remote, or “both” directions.
-- Small helper binary intended to be spawned remotely over SSH to stream filesystem events for the
-  “from” direction.
+- SyncBeaver is **not** a bidirectional synchronization tool and has no conflict resolution. Paths
+  that are synced “to” the remote must be excluded from the “from” direction and vice versa.
+
+## Primary Use Case
+
+This tool was initially developed to sync source files in a local code repository to a build server
+and automatically retrieve generated binaries. SyncBeaver is thus an alternative to remote
+development that keeps the source code and the language server local.
+
+## Working Principle
+
+```
+     LOCAL                      REMOTE        
+┌─────────────┐         ┌────────────────────┐
+│             │ events  │                    │
+│ syncbeaver◄─│─────────│──syncbeaver_notify │
+│   │         │         │    │               │
+│   │watch    │         │    │watch          │
+│   ▼         │         │    ▼               │
+│ DIRECTORY◄──│─────────│─►DIRECTORY         │
+│             │  rsync  │                    │
+└─────────────┘         └────────────────────┘
+```
+ 
+- SyncBeaver monitors local and remote directories for file change events using _inotify_ watchers.
+- For local changes (“to” direction), it directly watches the local directory and spawns rsync to
+  sync only the changed files to the remote host.
+- For remote changes (“from” direction), it spawns the `syncbeaver_notify` binary on the remote host
+  via SSH, which streams filesystem events back to SyncBeaver.
+- SyncBeaver uses inotify events as input for rsync to selectively sync only the modified files,
+  minimizing data transfer and reducing the time rsync spends on comparing the local and remote
+  directory trees.
 
 ## Requirements
 
