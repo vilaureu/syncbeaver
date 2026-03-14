@@ -2,11 +2,12 @@
 
 use std::{
     fmt::{self, Display},
+    os::unix::ffi::OsStrExt,
     path::Path,
 };
 
 use anyhow::{Context, Result, bail};
-use regex::Regex;
+use regex::bytes::Regex;
 
 /// A chain of filter rules
 pub struct FilterChain {
@@ -36,13 +37,8 @@ impl FilterChain {
     /// included or excluded.
     /// If no rule matches, the path is included.
     pub fn excludes(&self, path: &Path) -> bool {
-        let Some(path) = path.to_str() else {
-            log::warn!("cannot apply filter to non-unicode path path={:?}", path);
-            return false;
-        };
-
         for filter in &self.filters {
-            if filter.rule.is_match(path) {
+            if filter.rule.is_match(path.as_os_str().as_bytes()) {
                 let excluded = !filter.include;
                 log::trace!(
                     r#"filter decision path={:?} rule="{}" decision={}"#,
