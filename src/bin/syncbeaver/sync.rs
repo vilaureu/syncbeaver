@@ -99,9 +99,9 @@ impl Syncer {
             return Err(e);
         }
 
-        eprintln!("starting “{}” rsync", self.direction);
+        log::info!("starting “{}” rsync", self.direction);
         self.sync().await?;
-        eprintln!("“{}” rsync finished", self.direction);
+        log::info!("“{}” rsync finished", self.direction);
         Ok(())
     }
 
@@ -165,7 +165,7 @@ pub(crate) async fn do_syncing(
                 failures_in_a_row = 0;
             }
             Err(error) => {
-                eprintln!("syncing {} remote failed: {:#}", direction, error);
+                log::warn!("syncing {} remote failed: {:#}", direction, error);
                 failures_in_a_row += 1;
                 if failures_in_a_row >= RESET_AFTER {
                     syncer.reset();

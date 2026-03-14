@@ -25,6 +25,7 @@ fn args() {
     for args in arguments {
         let output = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .args(args)
+            .env("RUST_LOG", "warn")
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -251,6 +252,7 @@ impl Harness {
             .arg(local_arg)
             .arg(&self.remote_arg)
             .env("PATH", &self.path_env)
+            .env("RUST_LOG", "warn")
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));

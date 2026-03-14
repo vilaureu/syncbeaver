@@ -4,6 +4,7 @@ mod sync;
 
 use anyhow::Result;
 use clap::Parser;
+use env_logger::Env;
 use std::{
     convert::Infallible,
     path::Path,
@@ -21,6 +22,7 @@ use crate::{
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<Infallible> {
+    env_logger::init_from_env(Env::default().default_filter_or("info"));
     let args = Args::parse();
 
     let filters_to = FilterChain::new(&args.filter_to)?;
@@ -36,7 +38,7 @@ async fn main() -> Result<Infallible> {
                 if let Err(error) =
                     do_watching(Path::new(&cloned_args.local), &filters_to, &sender).await
                 {
-                    eprintln!("local inotify watching failed: {:#}", error);
+                    log::warn!("local inotify watching failed: {:#}", error);
                     backoff.wait().await;
                 }
             }
@@ -64,7 +66,7 @@ async fn main() -> Result<Infallible> {
             loop {
                 let Err(error) =
                     do_spy(&cloned_args.remote, &cloned_args.filter_from, &sender).await;
-                eprintln!("remote inotify watching failed: {:#}", error);
+                log::warn!("remote inotify watching failed: {:#}", error);
                 backoff.wait().await;
             }
         });
@@ -113,11 +115,11 @@ impl Backoff {
             self.current = Self::INITIAL_DELAY;
         }
         if self.current >= Self::PRINT_DELAY {
-            eprintln!("retrying in {} seconds…", self.current.as_secs());
+            log::info!("retrying in {} seconds…", self.current.as_secs());
         }
         sleep(self.current).await;
         if self.current >= Self::PRINT_DELAY {
-            eprintln!("retrying now");
+            log::info!("retrying now");
         }
         self.current = (2 * self.current).min(Self::MAXIMUM_DELAY);
         self.last = Some(now);

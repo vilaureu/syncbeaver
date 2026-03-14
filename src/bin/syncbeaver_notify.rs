@@ -2,6 +2,7 @@ use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode};
 
 use anyhow::{Context, Error, Result, bail};
 use clap::Parser;
+use env_logger::Env;
 use syncbeaver::{
     driver::{self, Accumulator, PROTOCOL_VERSION},
     filter::FilterChain,
@@ -27,19 +28,20 @@ struct Args {}
 // We return ExitCode here so we can control error formatting our self.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    env_logger::init_from_env(Env::default().default_filter_or("info"));
     Args::parse();
 
     let args = match read_args().await {
         Ok(a) => a,
         Err(error) => {
-            eprintln!("failed to exchange arguments: {:#}", error);
+            log::error!("failed to exchange arguments: {:#}", error);
             return ExitCode::FAILURE;
         }
     };
     let filters = match FilterChain::new(&args.filters) {
         Ok(filters) => filters,
         Err(error) => {
-            eprintln!("{:#}", error);
+            log::error!("{:#}", error);
             return ExitCode::FAILURE;
         }
     };
@@ -63,7 +65,7 @@ async fn main() -> ExitCode {
             if still_listening(false) {
                 // When the listener closed its pipe end, fail silently to avoid spamming EPIPE
                 // errors.
-                eprintln!("{:#}", error);
+                log::warn!("{:#}", error);
             }
             join_set.shutdown().await;
         }
@@ -124,7 +126,7 @@ fn still_listening(block: bool) -> bool {
     // AsyncFd has no interface to just wait for EPOLLERR.
     if unsafe { libc::poll(&mut fd, 1, timeout) } == -1 {
         // Ignore poll errors, assume STDOUT is still listened to.
-        eprintln!("poll failed: {}", std::io::Error::last_os_error());
+        log::error!("poll failed: {}", std::io::Error::last_os_error());
         true
     } else {
         fd.revents == 0
