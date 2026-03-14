@@ -1,3 +1,7 @@
+//! This module defines the communication protocol between `syncbeaver` and `syncbeaver_notify`, as
+//! well as utilities for bootstrapping the communication and accumulating messages from
+//! `syncbeaver_notify`.
+
 use std::pin::pin;
 
 use anyhow::{Context, Result, bail};

@@ -1,3 +1,8 @@
+//! This is the `syncbeaver_notify` binary, which is responsible for watching a directory for
+//! changes and outputting events to stdout in a binary format understood by SyncBeaver. It is
+//! intended to be spawned on the remote host via SSH by SyncBeaver itself. This utility cannot be
+//! used interactively.
+
 use std::{io::IsTerminal, os::fd::AsRawFd, path::Path, process::ExitCode};
 
 use anyhow::{Context, Error, Result, bail};
@@ -49,11 +54,13 @@ async fn main() -> ExitCode {
     let mut join_set = JoinSet::new();
     let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
+    // Task for watching the directory for changes.
     join_set.spawn(async move {
         do_watching(Path::new(&args.dir), &filters, &sender)
             .await
             .context("inotify watching failed")
     });
+    // Task for outputting events received from the watcher to stdout.
     join_set.spawn(async move { output_loop(receiver).await.context("output loop failed") });
     join_set.spawn_blocking(|| {
         monitor_stdout();

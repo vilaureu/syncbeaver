@@ -1,3 +1,6 @@
+//! This is the main entry point for the `syncbeaver` binary, which is responsible for parsing
+//! command-line arguments and orchestrating the synchronization process.
+
 mod args;
 mod spy;
 mod sync;
@@ -31,6 +34,7 @@ async fn main() -> Result<Infallible> {
     if matches!(args.dir, Direction::To | Direction::Both) {
         let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
+        // Task for watching the local directory for changes.
         let cloned_args = args.clone();
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
@@ -44,6 +48,7 @@ async fn main() -> Result<Infallible> {
             }
         });
 
+        // Task for syncing local changes to the remote directory.
         let cloned_args = args.clone();
         join_set.spawn(async move {
             do_syncing(
@@ -60,6 +65,8 @@ async fn main() -> Result<Infallible> {
     if matches!(args.dir, Direction::From | Direction::Both) {
         let (sender, receiver) = tokio::sync::mpsc::channel(1024);
 
+        // Task for watching the remote directory for changes by running `syncbeaver_notify` on the
+        // remote host.
         let cloned_args = args.clone();
         join_set.spawn(async move {
             let mut backoff = Backoff::new();
@@ -71,6 +78,7 @@ async fn main() -> Result<Infallible> {
             }
         });
 
+        // Task for syncing remote changes to the local directory.
         let cloned_args = args.clone();
         join_set.spawn(async move {
             do_syncing(

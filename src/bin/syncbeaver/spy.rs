@@ -1,3 +1,6 @@
+//! Monitor a remote directory for changes by running the `syncbeaver_notify` command on the remote
+//! host. Receives and forwards events from `syncbeaver_notify`.s
+
 use std::{convert::Infallible, process::Stdio};
 
 use anyhow::{Context, Result};

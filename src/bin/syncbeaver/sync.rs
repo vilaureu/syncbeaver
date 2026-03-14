@@ -219,6 +219,9 @@ pub(crate) async fn do_syncing(
                 log::warn!("syncing {} remote failed: {:#}", direction, error);
                 failures_in_a_row += 1;
                 if failures_in_a_row >= RESET_AFTER {
+                    // Reset state since repeated failures likely indicate that the state is
+                    // inconsistent, e.g., a rsync cannot handle a requested sync path. Resetting
+                    // means that the next sync will be a full sync.
                     syncer.reset();
                 }
                 backoff.wait().await;
