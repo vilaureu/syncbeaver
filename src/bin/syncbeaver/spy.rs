@@ -13,13 +13,18 @@ pub(crate) async fn do_spy(
     filters: &[String],
     sender: &Sender<WatchEvent>,
 ) -> Result<Infallible> {
+    log::debug!("starting spy for path={} filters={:?}", path, filters);
     let (mut command, path) = match path.split_once(':') {
         Some((host, path)) => {
             let mut command = Command::new("ssh");
             command.args([host, "syncbeaver_notify"]);
+            log::debug!("spawning remote syncbeaver_notify via ssh host={}", host);
             (command, path)
         }
-        None => (Command::new("syncbeaver_notify"), path),
+        None => {
+            log::debug!("spawning local syncbeaver_notify");
+            (Command::new("syncbeaver_notify"), path)
+        }
     };
     let mut child = command
         .stdin(Stdio::piped())
@@ -27,6 +32,7 @@ pub(crate) async fn do_spy(
         .kill_on_drop(true)
         .spawn()
         .context("failed to spawn syncbeaver_notify process on remote host")?;
+    log::trace!("syncbeaver_notify child process started");
 
     let args = Args {
         dir: path.to_owned(),
@@ -37,12 +43,14 @@ pub(crate) async fn do_spy(
     let mut acc = bootstrap_communication(&args, stdout, stdin)
         .await
         .context("failed to get remote syncbeaver_notify running")?;
+    log::trace!("bootstrap communication with syncbeaver_notify complete");
 
     loop {
         let event = acc
             .next()
             .await
             .context("failed to read from remote syncbeaver_notify")?;
+        log::trace!("forwarding event from spy: {:?}", event);
         sender.send(event).await.context("receiver closed")?;
     }
 }

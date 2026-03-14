@@ -65,11 +65,20 @@ impl Syncer {
             .arg(&self.src)
             .arg(&self.dest)
             .kill_on_drop(true);
+        log::debug!(
+            "starting rsync direction={} src={} dest={} args={:?} paths={:?}",
+            self.direction,
+            self.src,
+            self.dest,
+            self.args,
+            self.paths
+        );
         let mut child = cmd.spawn().context("failed to spawn rsync")?;
         if let Some(paths) = self.paths.as_deref()
             && let Some(mut stdin) = child.stdin.take()
         {
             for path in paths {
+                log::debug!("rsync --files-from entry: {:?}", path);
                 stdin
                     .write_all(path.as_os_str().as_bytes())
                     .await
@@ -81,6 +90,11 @@ impl Syncer {
             }
         }
         let status = child.wait().await.context("failed to wait for rsync")?;
+        log::trace!(
+            "rsync finished direction={} status={}",
+            self.direction,
+            status
+        );
 
         if status.success() {
             self.paths = Some(Default::default());
@@ -125,18 +139,55 @@ impl Syncer {
 
             let path = match event {
                 WatchEvent::Discontinuity => {
+                    log::debug!("received discontinuity event; scheduling full sync");
                     self.reset();
                     break;
                 }
                 WatchEvent::Path(ref bytes) => Path::new(OsStr::from_bytes(bytes)),
             };
+            log::trace!("received watch path for syncing: {:?}", path);
 
             // Remove sub-paths: if new path is a prefix of existing paths, remove them.
             // If an existing path is a prefix of the new path, skip adding.
             // Rsync already syncs sub-paths when syncing a parent directory.
-            if !paths.iter().any(|p| path.starts_with(p)) {
-                paths.retain(|p| !p.starts_with(path));
+            if !paths.iter().any(|p| {
+                if path.starts_with(p) {
+                    log::trace!(
+                        "skipping path {:?} since parent {:?} is already queued",
+                        path,
+                        p
+                    );
+                    true
+                } else {
+                    false
+                }
+            }) {
+                let removed: Vec<_> = paths
+                    .iter()
+                    .filter(|p| p.starts_with(path))
+                    .map(|p| p.to_path_buf())
+                    .collect();
+                if !removed.is_empty() {
+                    log::trace!(
+                        "path {:?} supersedes sub-paths; removing {:?}",
+                        path,
+                        removed
+                    );
+                }
+                paths.retain(|p| {
+                    if p.starts_with(path) {
+                        log::trace!(
+                            "removing sub-path {:?} since parent {:?} is going to be queued",
+                            p,
+                            path
+                        );
+                        false
+                    } else {
+                        true
+                    }
+                });
                 paths.push(path.into());
+                log::trace!("queued path {:?}", path);
             }
         }
 

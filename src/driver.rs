@@ -28,10 +28,20 @@ where
     R: AsyncRead + Unpin,
     W: AsyncWrite,
 {
+    log::debug!(
+        "bootstrapping communication dir={} filters={:?}",
+        args.dir,
+        args.filters
+    );
     let version = reader
         .read_u16_le()
         .await
         .context("reading version number failed")?;
+    log::trace!(
+        "received protocol version={} expected={}",
+        version,
+        PROTOCOL_VERSION
+    );
     if version != PROTOCOL_VERSION {
         bail!(
             "unexpected protocol version {} (expected {})",
@@ -47,6 +57,7 @@ where
         .await
         .context("failed to send arguments")?;
     writer.flush().await.context("failed to flush arguments")?;
+    log::trace!("sent serialized args bytes={} and flushed", args.len());
 
     Ok(Accumulator::new(reader))
 }
@@ -80,9 +91,21 @@ where
     {
         loop {
             let unread = &self.buf[self.cursor..];
+            log::trace!(
+                "attempting to decode message unread_bytes={} buffered_bytes={} cursor={}",
+                unread.len(),
+                self.buf.len(),
+                self.cursor
+            );
             match postcard::take_from_bytes(unread) {
                 Ok((t, remaining)) => {
                     self.cursor += unread.len() - remaining.len();
+                    log::trace!(
+                        "decoded message consumed={} remaining={} new_cursor={}",
+                        unread.len() - remaining.len(),
+                        remaining.len(),
+                        self.cursor
+                    );
                     return Ok(t);
                 }
                 Err(postcard::Error::DeserializeUnexpectedEnd) => {}
@@ -97,6 +120,7 @@ where
                 .read_buf(&mut self.buf)
                 .await
                 .context("read failed")?;
+            log::trace!("read {} bytes into accumulator", read);
             if read == 0 {
                 bail!("EOF reached");
             }

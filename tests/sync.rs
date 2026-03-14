@@ -12,7 +12,7 @@ use std::{
 
 use tempfile::{TempDir, tempdir};
 
-use crate::common::wait;
+use crate::common::{rust_log, wait};
 
 #[test]
 fn args() {
@@ -25,7 +25,7 @@ fn args() {
     for args in arguments {
         let output = Command::new(env!("CARGO_BIN_EXE_syncbeaver"))
             .args(args)
-            .env("RUST_LOG", "warn")
+            .env("RUST_LOG", rust_log())
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -252,7 +252,7 @@ impl Harness {
             .arg(local_arg)
             .arg(&self.remote_arg)
             .env("PATH", &self.path_env)
-            .env("RUST_LOG", "warn")
+            .env("RUST_LOG", rust_log())
             .spawn()
             .unwrap();
         self.child = Some(AutoKill(child));

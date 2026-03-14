@@ -37,18 +37,26 @@ impl FilterChain {
     /// If no rule matches, the path is included.
     pub fn excludes(&self, path: &Path) -> bool {
         let Some(path) = path.to_str() else {
-            eprintln!(
-                "warning: cannot apply filter to non-unicode path “{}”",
-                path.to_string_lossy()
-            );
+            log::warn!("cannot apply filter to non-unicode path path={:?}", path);
             return false;
         };
 
         for filter in &self.filters {
             if filter.rule.is_match(path) {
-                return !filter.include;
+                let excluded = !filter.include;
+                log::trace!(
+                    r#"filter decision path={:?} rule="{}" decision={}"#,
+                    path,
+                    filter,
+                    if excluded { "excluded" } else { "included" }
+                );
+                return excluded;
             }
         }
+        log::trace!(
+            "filter decision path={:?} matched_rule=none decision=included",
+            path
+        );
         false
     }
 }

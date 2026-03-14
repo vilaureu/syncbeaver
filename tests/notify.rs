@@ -15,7 +15,7 @@ use tokio::{
     time::sleep,
 };
 
-use crate::common::WAIT_DURATION;
+use crate::common::{WAIT_DURATION, rust_log};
 
 #[tokio::test]
 async fn simple() {
@@ -75,7 +75,7 @@ async fn setup(filters: &[&str]) -> (TempDir, Child, Accumulator<impl AsyncRead 
     };
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_syncbeaver_notify"))
-        .env("RUST_LOG", "warn")
+        .env("RUST_LOG", rust_log())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
