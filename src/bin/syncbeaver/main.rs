@@ -11,11 +11,12 @@ use env_logger::Env;
 use std::{
     convert::Infallible,
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use syncbeaver::filter::FilterChain;
 use syncbeaver::watcher::do_watching;
-use tokio::{task::JoinSet, time::sleep};
+use tokio::{sync::Semaphore, task::JoinSet, time::sleep};
 
 use crate::{
     args::{Args, Direction},
@@ -29,6 +30,7 @@ async fn main() -> Result<Infallible> {
     let args = Args::parse();
 
     let filters_to = FilterChain::new(&args.filter_to)?;
+    let shared_rsync_lock = Arc::new(Semaphore::new(1));
 
     let mut join_set = JoinSet::new();
     if matches!(args.dir, Direction::To | Direction::Both) {
@@ -50,6 +52,7 @@ async fn main() -> Result<Infallible> {
 
         // Task for syncing local changes to the remote directory.
         let cloned_args = args.clone();
+        let rsync_lock = shared_rsync_lock.clone();
         join_set.spawn(async move {
             do_syncing(
                 "to",
@@ -57,6 +60,7 @@ async fn main() -> Result<Infallible> {
                 cloned_args.remote,
                 &cloned_args.filter_to,
                 receiver,
+                rsync_lock,
             )
             .await;
         });
@@ -80,6 +84,7 @@ async fn main() -> Result<Infallible> {
 
         // Task for syncing remote changes to the local directory.
         let cloned_args = args.clone();
+        let rsync_lock = shared_rsync_lock.clone();
         join_set.spawn(async move {
             do_syncing(
                 "from",
@@ -87,6 +92,7 @@ async fn main() -> Result<Infallible> {
                 cloned_args.local,
                 &cloned_args.filter_from,
                 receiver,
+                rsync_lock,
             )
             .await;
         });
