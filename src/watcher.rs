@@ -62,10 +62,7 @@ impl<'c> Watcher<'c> {
             return Ok(());
         }
         let descriptor = descriptor.with_context(|| {
-            format!(
-                "failed to add inotify watch for “{}”",
-                full_path.to_string_lossy()
-            )
+            format!("failed to add inotify watch for “{}”", full_path.display())
         })?;
 
         // Ignore overwritten entries in the descriptor map.
@@ -77,7 +74,7 @@ impl<'c> Watcher<'c> {
             self.descriptors.len()
         );
 
-        let read_err = || format!("failed to read directory “{}”", full_path.to_string_lossy());
+        let read_err = || format!("failed to read directory “{}”", full_path.display());
         let read_dir = full_path.read_dir();
         if is_non_exists(&read_dir) {
             log::trace!("directory vanished before recursion full={:?}", full_path);
@@ -93,10 +90,7 @@ impl<'c> Watcher<'c> {
             }
             let is_dir = file_type
                 .with_context(|| {
-                    format!(
-                        "failed to get file type of “{}”",
-                        child.path().to_string_lossy()
-                    )
+                    format!("failed to get file type of “{}”", child.path().display())
                 })?
                 .is_dir();
 
@@ -251,10 +245,7 @@ pub enum WatchEvent {
 impl Debug for WatchEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Path(path) => f
-                .debug_tuple("Path")
-                .field(&String::from_utf8_lossy(path))
-                .finish(),
+            Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
             Self::Discontinuity => write!(f, "Discontinuity"),
         }
     }
