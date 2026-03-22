@@ -4,6 +4,7 @@
 mod args;
 mod spy;
 mod sync;
+mod wait;
 
 use anyhow::Result;
 use clap::Parser;
@@ -13,15 +14,17 @@ use std::{
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
+    vec,
 };
 use syncbeaver::filter::FilterChain;
 use syncbeaver::watcher::do_watching;
-use tokio::{sync::Semaphore, task::JoinSet, time::sleep};
+use tokio::{sync::Semaphore, sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
     args::{Args, Direction},
     spy::do_spy,
     sync::do_syncing,
+    wait::WaitHandler,
 };
 
 #[tokio::main(flavor = "current_thread")]
@@ -29,6 +32,10 @@ async fn main() -> Result<Infallible> {
     env_logger::init_from_env(Env::default().default_filter_or("info"));
     let args = Args::parse();
 
+    let (idle_to_tx, idle_to_rx) = watch::channel(true);
+    let (idle_from_tx, idle_from_rx) = watch::channel(true);
+    let idle_receivers = vec![idle_to_rx, idle_from_rx];
+    let mut wait_handler = WaitHandler::new(&args.local, idle_receivers)?;
     let filters_to = FilterChain::new(&args.filter_to)?;
     let shared_rsync_lock = Arc::new(Semaphore::new(1));
 
@@ -53,6 +60,7 @@ async fn main() -> Result<Infallible> {
         // Task for syncing local changes to the remote directory.
         let cloned_args = args.clone();
         let rsync_lock = shared_rsync_lock.clone();
+        let idle_sender = idle_to_tx.clone();
         join_set.spawn(async move {
             do_syncing(
                 "to",
@@ -61,6 +69,7 @@ async fn main() -> Result<Infallible> {
                 &cloned_args.filter_to,
                 receiver,
                 rsync_lock,
+                idle_sender,
             )
             .await;
         });
@@ -85,6 +94,7 @@ async fn main() -> Result<Infallible> {
         // Task for syncing remote changes to the local directory.
         let cloned_args = args.clone();
         let rsync_lock = shared_rsync_lock.clone();
+        let idle_sender = idle_from_tx.clone();
         join_set.spawn(async move {
             do_syncing(
                 "from",
@@ -93,10 +103,15 @@ async fn main() -> Result<Infallible> {
                 &cloned_args.filter_from,
                 receiver,
                 rsync_lock,
+                idle_sender,
             )
             .await;
         });
     }
+
+    join_set.spawn(async move {
+        wait_handler.accept_loop().await;
+    });
 
     let Err(error) = join_set.join_next().await.unwrap();
     join_set.shutdown().await;

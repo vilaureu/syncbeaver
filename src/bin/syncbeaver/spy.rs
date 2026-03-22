@@ -4,7 +4,7 @@
 use std::{convert::Infallible, process::Stdio};
 
 use anyhow::{Context, Result};
-use syncbeaver::driver::{Args, bootstrap_communication};
+use syncbeaver::driver::notify::{Args, bootstrap_communication};
 use syncbeaver::watcher::WatchEvent;
 use tokio::{process::Command, sync::mpsc::Sender};
 

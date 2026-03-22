@@ -10,6 +10,7 @@ use tokio::{
     io::AsyncWriteExt,
     process::Command,
     select,
+    sync::watch::Sender,
     sync::{OwnedSemaphorePermit, Semaphore, mpsc::Receiver},
     time::sleep,
 };
@@ -32,6 +33,7 @@ pub(crate) struct Syncer {
     paths: Option<Vec<Box<Path>>>,
     /// Shared lock between "to" and "from" syncers to avoid concurrent rsync runs.
     rsync_lock: Arc<Semaphore>,
+    idle_sender: Sender<bool>,
 }
 
 impl Syncer {
@@ -42,6 +44,7 @@ impl Syncer {
         filters: &[String],
         receiver: Receiver<WatchEvent>,
         rsync_lock: Arc<Semaphore>,
+        idle_sender: Sender<bool>,
     ) -> Self {
         let args: Vec<_> = filters.iter().map(|f| format!("--filter={f}")).collect();
 
@@ -54,6 +57,7 @@ impl Syncer {
             // Wait for the watcher to be ready before syncing.
             paths: Some(Default::default()),
             rsync_lock,
+            idle_sender,
         }
     }
 
@@ -139,14 +143,21 @@ impl Syncer {
     /// guard until rsync finishes to prevent concurrent rsync runs.
     async fn prepare_sync(&mut self) -> Result<OwnedSemaphorePermit> {
         let mut sync_now = self.paths.is_none();
+        let mut owned_idle = None;
         loop {
-            let duration = if sync_now
-                || self
-                    .paths
-                    .as_ref()
-                    .expect("sync_now is false but paths is None")
-                    .is_empty()
+            let nothing_to_sync = if let Some(paths) = self.paths.as_ref()
+                && paths.is_empty()
             {
+                if owned_idle.is_none() {
+                    owned_idle = Some(OwnedIdle::new(self.idle_sender.clone())?);
+                }
+                true
+            } else {
+                drop(owned_idle.take());
+                false
+            };
+
+            let duration = if sync_now || nothing_to_sync {
                 Duration::MAX
             } else {
                 QUIESCENCE
@@ -239,8 +250,17 @@ pub(crate) async fn do_syncing(
     filters: &[String],
     receiver: Receiver<WatchEvent>,
     rsync_lock: Arc<Semaphore>,
+    idle_sender: Sender<bool>,
 ) -> ! {
-    let mut syncer = Syncer::new(direction, src, dest, filters, receiver, rsync_lock);
+    let mut syncer = Syncer::new(
+        direction,
+        src,
+        dest,
+        filters,
+        receiver,
+        rsync_lock,
+        idle_sender,
+    );
 
     let mut failures_in_a_row: u64 = 0;
     let mut backoff = Backoff::new();
@@ -261,5 +281,26 @@ pub(crate) async fn do_syncing(
                 backoff.wait().await;
             }
         }
+    }
+}
+
+/// While `OwnedIdle` is alive, it keeps signaling that the syncing logic is idle.
+///
+/// This is done by sending `true` on the idle channel when `OwnedIdle` is created, and sending
+/// `false` when it is dropped.
+struct OwnedIdle {
+    idle_sender: Sender<bool>,
+}
+
+impl OwnedIdle {
+    fn new(idle_sender: Sender<bool>) -> Result<Self> {
+        idle_sender.send(true).context("idle channel closed")?;
+        Ok(Self { idle_sender })
+    }
+}
+
+impl Drop for OwnedIdle {
+    fn drop(&mut self) {
+        let _ = self.idle_sender.send(false);
     }
 }

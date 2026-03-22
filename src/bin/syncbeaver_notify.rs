@@ -9,7 +9,7 @@ use anyhow::{Context, Error, Result, bail};
 use clap::Parser;
 use env_logger::Env;
 use syncbeaver::{
-    driver::{self, Accumulator, PROTOCOL_VERSION},
+    driver::{self, Accumulator, notify::PROTOCOL_VERSION},
     filter::FilterChain,
     watcher::{WatchEvent, do_watching},
 };
@@ -83,7 +83,7 @@ async fn main() -> ExitCode {
 }
 
 /// Read arguments from stdin and validate them
-async fn read_args() -> Result<driver::Args> {
+async fn read_args() -> Result<driver::notify::Args> {
     // Only std’s stdout implements IsTerminal.
     if std::io::stdout().is_terminal() {
         bail!("refusing to write to terminal; this program is not meant for interactive use");

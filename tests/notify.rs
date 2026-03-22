@@ -3,7 +3,10 @@ mod common;
 use std::{fs, process::Stdio};
 
 use syncbeaver::{
-    driver::{Accumulator, Args, bootstrap_communication},
+    driver::{
+        Accumulator,
+        notify::{Args, bootstrap_communication},
+    },
     watcher::WatchEvent,
 };
 use tempfile::{TempDir, tempdir};
