@@ -16,8 +16,8 @@ use std::{
     time::{Duration, Instant},
     vec,
 };
-use syncbeaver::filter::FilterChain;
 use syncbeaver::watcher::do_watching;
+use syncbeaver::{driver::wait::socket_key, filter::FilterChain};
 use tokio::{sync::Semaphore, sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
@@ -35,7 +35,7 @@ async fn main() -> Result<Infallible> {
     let (idle_to_tx, idle_to_rx) = watch::channel(true);
     let (idle_from_tx, idle_from_rx) = watch::channel(true);
     let idle_receivers = vec![idle_to_rx, idle_from_rx];
-    let mut wait_handler = WaitHandler::new(&args.local, idle_receivers)?;
+    let mut wait_handler = WaitHandler::new(&socket_key(&args.local)?, idle_receivers)?;
     let filters_to = FilterChain::new(&args.filter_to)?;
     let shared_rsync_lock = Arc::new(Semaphore::new(1));
 

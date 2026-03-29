@@ -1,8 +1,7 @@
 use anyhow::{Context, Result};
-use std::env;
-use std::path::PathBuf;
+use std::ffi::OsStr;
 use std::time::Duration;
-use syncbeaver::driver::wait::PROTOCOL_VERSION;
+use syncbeaver::driver::wait::{PROTOCOL_VERSION, abstract_socket_path, socket_address};
 use tokio::io::AsyncWriteExt;
 use tokio::net::unix::SocketAddr;
 use tokio::net::{UnixListener, UnixStream};
@@ -23,13 +22,12 @@ pub struct WaitHandler {
 }
 
 impl WaitHandler {
-    pub fn new(id: &str, idle_receivers: Vec<Receiver<bool>>) -> Result<Self> {
-        let id = fxhash::hash64(id);
-        let address = format!("syncbeaver.{id:x}");
+    pub fn new(id: &OsStr, idle_receivers: Vec<Receiver<bool>>) -> Result<Self> {
+        let address = socket_address(id);
         // We use an abstract socket (indicated by the leading null byte) to avoid issues with
         // cleaning up socket files. Abstract sockets are only supported on Linux, but that's the
         // only platform we support for now.
-        let path = format!("\0{address}");
+        let path = abstract_socket_path(&address);
         // We do not do any permissions checks on the socket peers. This is fine because the socket
         // is only used to signal idleness, which is not a security-sensitive operation.
         let listener = UnixListener::bind(&path)
@@ -123,13 +121,4 @@ async fn await_true(rx: &mut Receiver<bool>) -> Result<(), anyhow::Error> {
         .await
         .context("idle channel closed")?;
     Ok(())
-}
-
-fn xdg_runtime_dir() -> PathBuf {
-    if let Some(p) = env::var_os("XDG_RUNTIME_DIR") {
-        p.into()
-    } else {
-        log::warn!("XDG_RUNTIME_DIR is not set; falling back to /tmp");
-        "/tmp".into()
-    }
 }
