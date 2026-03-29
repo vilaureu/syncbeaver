@@ -22,16 +22,16 @@ development that keeps the source code and the language server local.
 ## Working Principle
 
 ```
-     LOCAL                      REMOTE        
-┌─────────────┐         ┌────────────────────┐
-│             │ events  │                    │
-│ syncbeaver◄─│─────────│──syncbeaver_notify │
-│   │         │         │    │               │
-│   │watch    │         │    │watch          │
-│   ▼         │         │    ▼               │
-│ DIRECTORY◄──│─────────│─►DIRECTORY         │
-│             │  rsync  │                    │
-└─────────────┘         └────────────────────┘
+                               LOCAL                      REMOTE        
+┌───────────────────────────────────────┐         ┌────────────────────┐
+│                 idleness              │ events  │                    │
+│ syncbeaver_wait──────────►syncbeaver◄─│─────────│──syncbeaver_notify │
+│                             │         │         │    │               │
+│                             │watch    │         │    │watch          │
+│                             ▼         │         │    ▼               │
+│                           DIRECTORY◄──│─────────│─►DIRECTORY         │
+│                                       │  rsync  │                    │
+└───────────────────────────────────────┘         └────────────────────┘
 ```
  
 - SyncBeaver monitors local and remote directories for file change events using _inotify_ watchers.
@@ -42,6 +42,19 @@ development that keeps the source code and the language server local.
 - SyncBeaver uses inotify events as input for rsync to selectively sync only the modified files,
   minimizing data transfer and reducing the time rsync spends on comparing the local and remote
   directory trees.
+- `syncbeaver` opens an abstract Unix socket to provide the `syncbeaver_wait` helper with a way to
+  wait for idleness. When `syncbeaver_wait` connects to this socket, `syncbeaver` delays its reply
+  until all outstanding sync operations are complete and SyncBeaver seems idle. After receiving the
+  reply, `syncbeaver_wait` exits with code 0. Thus `syncbeaver_wait` can be used in automation
+  scripts to wait for the synchronization to complete before starting any action on the remote that
+  depends on the synchronized files.
+- `syncbeaver` creates the socket using the real path of the local directory as a key.
+- `syncbeaver_wait` finds this socket by using its current working directory as the key. So, simply
+  start `syncbeaver_wait` in the local directory that is being synced, and it will find the
+  appropriate socket.
+- **SyncBeaver does not do any permission checks on the `syncbeaver_wait` socket peers.** We do not
+  consider this a security concern because the socket is only used to signal idleness, which is not
+  a security-sensitive operation. However, your threat model may vary.
 
 ## Requirements
 
