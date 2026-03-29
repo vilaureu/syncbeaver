@@ -205,6 +205,43 @@ fn ssh() {
     assert_eq!(harness.local().read(name_from), contents);
 }
 
+#[test]
+fn wait_success() {
+    let mut harness = Harness::prepare();
+    harness.spawn();
+
+    let status = Command::new(env!("CARGO_BIN_EXE_syncbeaver_wait"))
+        .current_dir(&harness.local.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn wait_busy() {
+    let mut harness = Harness::prepare();
+    harness.spawn();
+
+    harness.local().create_file("busy_file_before");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_syncbeaver_wait"))
+        .current_dir(&harness.local.path())
+        .spawn()
+        .unwrap();
+    harness.local().create_file("busy_file_after");
+    let status = child.wait().unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn wait_no_socket() {
+    let status = Command::new(env!("CARGO_BIN_EXE_syncbeaver_wait"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!status.success());
+}
+
 struct Harness {
     child: Option<AutoKill>,
     cwd: TempDir,
