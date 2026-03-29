@@ -25,18 +25,16 @@ pub struct WaitHandler {
 impl WaitHandler {
     pub fn new(id: &str, idle_receivers: Vec<Receiver<bool>>) -> Result<Self> {
         let id = fxhash::hash64(id);
-        let path = xdg_runtime_dir().join(format!("syncbeaver.{:x}.sock", id));
-        // Sadly, we cannot easily configure the socket permissions before binding in tokio. This
-        // might give other users on the system access to the socket, but the functionality of this
-        // socket is arguably not a security concern.
-        // https://github.com/tokio-rs/tokio/issues/4422
-        let listener = UnixListener::bind(&path).with_context(|| {
-            format!(
-                "failed to bind to wait handler socket path “{}”",
-                path.display()
-            )
-        })?;
-        log::debug!("wait handler listening on “{}”", path.display());
+        let address = format!("syncbeaver.{id:x}");
+        // We use an abstract socket (indicated by the leading null byte) to avoid issues with
+        // cleaning up socket files. Abstract sockets are only supported on Linux, but that's the
+        // only platform we support for now.
+        let path = format!("\0{address}");
+        // We do not do any permissions checks on the socket peers. This is fine because the socket
+        // is only used to signal idleness, which is not a security-sensitive operation.
+        let listener = UnixListener::bind(&path)
+            .with_context(|| format!("failed to bind to wait handler socket path “{}”", address))?;
+        log::debug!("wait handler listening on “{}”", address);
 
         Ok(Self {
             listener,
