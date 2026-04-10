@@ -52,9 +52,8 @@ development that keeps the source code and the language server local.
 - `syncbeaver_wait` finds this socket by using its current working directory as the key. So, simply
   start `syncbeaver_wait` in the local directory that is being synced, and it will find the
   appropriate socket.
-- **SyncBeaver does not do any permission checks on the `syncbeaver_wait` socket peers.** We do not
-  consider this a security concern because the socket is only used to signal idleness, which is not
-  a security-sensitive operation. However, your threat model may vary.
+- `syncbeaver` checks the peer UID of connecting `syncbeaver_wait` processes and only accepts
+  connections from the same user.
 
 ## Requirements
 

@@ -1,5 +1,6 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
+use std::os::fd::AsRawFd;
 use std::time::Duration;
 use syncbeaver::driver::wait::{PROTOCOL_VERSION, abstract_socket_path, socket_address};
 use tokio::io::AsyncWriteExt;
@@ -80,6 +81,7 @@ async fn handle_connection(
     mut socket: UnixStream,
 ) -> Result<()> {
     log::debug!("wait handler accepted connection");
+    verify_peer_user(&socket)?;
 
     socket
         .write_all(&PROTOCOL_VERSION.to_le_bytes())
@@ -98,6 +100,60 @@ async fn handle_connection(
     // We signal idleness by sending a byte to the socket.
     socket.write_all(&[1]).await.context(WRITING_FAILED)?;
     log::debug!("wait handler signaled idle");
+    Ok(())
+}
+
+/// Verify that the peer of the given Unix domain socket is running under the same user ID as us.
+fn verify_peer_user(socket: &UnixStream) -> Result<()> {
+    // We compare against the process effective user ID, since that determines under which user we
+    // are running.
+    let expected_uid = unsafe { libc::geteuid() };
+
+    let mut peer_cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let expected_len = std::mem::size_of::<libc::ucred>().try_into().unwrap();
+    let mut peer_cred_len = expected_len;
+
+    // Query kernel-provided credentials for the connected Unix domain socket peer.
+    let ret = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            std::ptr::from_mut(&mut peer_cred).cast(),
+            &mut peer_cred_len,
+        )
+    };
+    if ret == -1 {
+        return Err(std::io::Error::last_os_error())
+            .context("failed to read socket peer credentials");
+    }
+
+    if peer_cred_len != expected_len {
+        bail!(
+            "unexpected peer credentials size {} (expected {})",
+            peer_cred_len,
+            expected_len
+        );
+    }
+
+    if peer_cred.uid != expected_uid {
+        bail!(
+            "connection rejected: peer uid {} does not match our uid {}",
+            peer_cred.uid,
+            expected_uid
+        );
+    }
+
+    log::debug!(
+        "wait handler verified peer credentials (pid={}, uid={}, gid={})",
+        peer_cred.pid,
+        peer_cred.uid,
+        peer_cred.gid
+    );
     Ok(())
 }
 
